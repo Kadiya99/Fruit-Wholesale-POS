@@ -25,6 +25,12 @@ jobs:
           channel: 'stable'
           cache: true
 
+      - name: Restore consistent Android debug keystore (if secret configured)
+        if: ${{ secrets.ANDROID_DEBUG_KEYSTORE_B64 != '' }}
+        run: |
+          mkdir -p "$HOME/.android"
+          echo "${{ secrets.ANDROID_DEBUG_KEYSTORE_B64 }}" | base64 -d > "$HOME/.android/debug.keystore"
+
       - name: Ensure Android Gradle wrapper and launcher icons exist
         run: |
           flutter create --platforms=android --org=com.fruitpos --project-name=fruit_wholesale_pos "${{ runner.temp }}/tpl"
@@ -35,10 +41,12 @@ jobs:
             rm -f android/settings.gradle android/build.gradle
             cp -f "${{ runner.temp }}/tpl/android/settings.gradle.kts" android/settings.gradle.kts
             cp -f "${{ runner.temp }}/tpl/android/build.gradle.kts" android/build.gradle.kts
+            python3 -c 'from pathlib import Path; p = Path("android/settings.gradle.kts"); txt = p.read_text(); line = "    id(\"com.google.gms.google-services\") version \"4.4.2\" apply false\n"; p.write_text(txt.replace("plugins {\n", "plugins {\n" + line, 1) if "com.google.gms.google-services" not in txt else txt)'
             python3 -c 'from pathlib import Path; p = Path("android/build.gradle.kts"); txt = p.read_text(); hook = "subprojects {\n    afterEvaluate {\n        extensions.findByName(\"android\")?.let { ext ->\n            if (ext is com.android.build.gradle.BaseExtension) {\n                val cur = ext.compileSdkVersion?.removePrefix(\"android-\")?.toIntOrNull() ?: 0\n                if (cur < 36) ext.compileSdkVersion(36)\n            }\n        }\n    }\n}\n"; target = "subprojects {\n    project.evaluationDependsOn"; p.write_text(txt.replace(target, hook + target, 1) if target in txt else txt + "\n" + hook)'
           else
             cp -f "${{ runner.temp }}/tpl/android/settings.gradle" android/settings.gradle
             cp -f "${{ runner.temp }}/tpl/android/build.gradle" android/build.gradle
+            python3 -c 'from pathlib import Path; p = Path("android/settings.gradle"); txt = p.read_text(); line = "    id \"com.google.gms.google-services\" version \"4.4.2\" apply false\n"; p.write_text(txt.replace("plugins {\n", "plugins {\n" + line, 1) if "com.google.gms.google-services" not in txt else txt)'
             python3 -c 'from pathlib import Path; p = Path("android/build.gradle"); txt = p.read_text(); hook = "subprojects {\n    afterEvaluate { proj ->\n        if (proj.plugins.hasPlugin(\"com.android.library\")) {\n            proj.android {\n                compileSdk 36\n            }\n        }\n    }\n}\n"; target = "subprojects {\n    project.evaluationDependsOn"; p.write_text(txt.replace(target, hook + target, 1) if target in txt else txt + "\n" + hook)'
           fi
           chmod +x android/gradlew

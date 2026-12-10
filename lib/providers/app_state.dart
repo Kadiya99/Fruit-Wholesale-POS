@@ -33,6 +33,7 @@ class AppState extends ChangeNotifier {
   bool _isLocked = false;
   bool _isSyncingCloud = false;
   String _deviceId = '';
+  String _appSignatureSha1 = '';
   LicenseVerificationResult _licenseResult =
       const LicenseVerificationResult(status: LicenseStatus.none);
   ShopSettings _settings = const ShopSettings();
@@ -51,6 +52,8 @@ class AppState extends ChangeNotifier {
   bool get isLocked => _isLocked;
   bool get isSyncingCloud => _isSyncingCloud;
   String get deviceId => _deviceId;
+  String get appSignatureSha1 => _appSignatureSha1;
+  String? get firebaseProjectId => FirebaseSyncService.activeProjectId;
   LicenseVerificationResult get licenseResult => _licenseResult;
   bool get isFullAccess => _licenseResult.isFullAccess;
   bool get isFreeTier => !_licenseResult.isFullAccess;
@@ -77,6 +80,7 @@ class AppState extends ChangeNotifier {
     _isLoading = true;
     notifyListeners();
     _deviceId = await _deviceIdService.getDeviceId();
+    _appSignatureSha1 = await _deviceIdService.getAppSignatureSha1();
     _settings = await _settingsService.loadSettings();
     _recomputeLicense();
     _isLocked = isFullAccess &&
@@ -84,7 +88,7 @@ class AppState extends ChangeNotifier {
         _settings.appLockPin.trim().isNotEmpty;
     await refreshAll();
     _configureAutoRefreshTimer();
-    unawaited(FirebaseSyncService.ensureInitialized());
+    await FirebaseSyncService.ensureInitialized();
     _isLoading = false;
     notifyListeners();
   }
@@ -222,6 +226,16 @@ class AppState extends ChangeNotifier {
   }
 
   // -------------------- CLOUD SYNC & BACKUP (FULL ACCESS ONLY) --------------------
+
+  Future<FirebaseRuntimeConfig?> importFirebaseGoogleServicesJson() async {
+    if (!isFullAccess) {
+      throw StateError('Firebase cloud sync requires Full Access.');
+    }
+    final config =
+        await FirebaseSyncService.pickAndConfigureGoogleServicesJson();
+    notifyListeners();
+    return config;
+  }
 
   Future<DateTime> syncToFirebaseNow() async {
     if (!isFullAccess) {

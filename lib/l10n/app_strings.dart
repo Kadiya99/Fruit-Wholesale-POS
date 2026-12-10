@@ -303,4 +303,8 @@ class AppStrings {
   String get lastBackupLabel => t('අවසන් Cloud Backup', 'Last cloud backup');
   String get selectCloudBackup => t('Restore කිරීමට Google Drive Backup තෝරන්න', 'Select Google Drive Backup to Restore');
   String get noCloudBackupsFound => t('Google Drive හි Backup ගොනු හමු නොවීය', 'No POS backup files found in Google Drive');
+  String get importGoogleServices => t('google-services.json එක් කරන්න', 'Import google-services.json');
+  String get cloudSetupInfo => t('Cloud Setup තොරතුරු (SHA-1)', 'Cloud Setup Info (SHA-1)');
+  String get firebaseConnected => t('Firebase සම්බන්ධයි', 'Firebase Connected');
+  String get firebaseNotConfigured => t('Firebase සකසා නැත', 'Firebase Not Configured');
 }

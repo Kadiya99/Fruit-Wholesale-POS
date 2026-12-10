@@ -47,4 +47,15 @@ class DeviceIdService {
       return false;
     }
   }
+
+  /// Returns the installed APK's signing certificate SHA-1 fingerprint (e.g. `AA:BB:...`)
+  /// so it can be registered directly in Firebase / Google Cloud Console.
+  Future<String> getAppSignatureSha1() async {
+    try {
+      final raw = await _channel.invokeMethod<String>('getAppSignatureSha1');
+      return raw?.trim() ?? '';
+    } catch (_) {
+      return '';
+    }
+  }
 }

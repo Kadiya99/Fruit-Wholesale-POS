@@ -1,20 +1,75 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'backup_service.dart';
 import 'database_service.dart';
 import 'settings_service.dart';
 
+class FirebaseRuntimeConfig {
+  final String apiKey;
+  final String appId;
+  final String messagingSenderId;
+  final String projectId;
+  final String? storageBucket;
+
+  const FirebaseRuntimeConfig({
+    required this.apiKey,
+    required this.appId,
+    required this.messagingSenderId,
+    required this.projectId,
+    this.storageBucket,
+  });
+
+  FirebaseOptions toFirebaseOptions() => FirebaseOptions(
+        apiKey: apiKey,
+        appId: appId,
+        messagingSenderId: messagingSenderId,
+        projectId: projectId,
+        storageBucket: storageBucket,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'api_key': apiKey,
+        'app_id': appId,
+        'messaging_sender_id': messagingSenderId,
+        'project_id': projectId,
+        if (storageBucket != null && storageBucket!.isNotEmpty)
+          'storage_bucket': storageBucket,
+      };
+
+  factory FirebaseRuntimeConfig.fromJson(Map<String, dynamic> map) {
+    return FirebaseRuntimeConfig(
+      apiKey: (map['api_key'] as String?) ?? '',
+      appId: (map['app_id'] as String?) ?? '',
+      messagingSenderId: (map['messaging_sender_id'] as String?) ?? '',
+      projectId: (map['project_id'] as String?) ?? '',
+      storageBucket: map['storage_bucket'] as String?,
+    );
+  }
+
+  bool get isValid =>
+      apiKey.isNotEmpty &&
+      appId.isNotEmpty &&
+      messagingSenderId.isNotEmpty &&
+      projectId.isNotEmpty;
+}
+
 /// Syncs the local SQLite database & shop settings with Google Cloud Firestore.
 ///
-/// Data is stored per phone account under:
-/// `pos_accounts/{accountId}` (metadata + settings)
-/// `pos_accounts/{accountId}/tables/{tableName}` (chunk manifest)
-/// `pos_accounts/{accountId}/tables/{tableName}/chunks/chunk_{i}` (rows)
+/// Supports both:
+/// 1. Bundled `android/app/google-services.json` (auto-initialized at startup)
+/// 2. Runtime import of `google-services.json` directly inside Settings (no rebuild needed)
 class FirebaseSyncService {
   final DatabaseService _db;
   final SettingsService _settingsService;
 
+  static const String _kRuntimeConfigKey = 'firebase_runtime_config_json';
+  static const String _androidPackageName = 'com.fruitpos.fruit_wholesale_pos';
   static const int _rowsPerChunk = 250;
   static const List<String> _tables = [
     'fruit_catalog',
@@ -32,8 +87,151 @@ class FirebaseSyncService {
   FirebaseSyncService(this._db, [SettingsService? settingsService])
       : _settingsService = settingsService ?? SettingsService();
 
+  static String? get activeProjectId {
+    if (Firebase.apps.isEmpty) return null;
+    return Firebase.apps.first.options.projectId;
+  }
+
+  /// Parses an Android `google-services.json` downloaded from Firebase Console.
+  static FirebaseRuntimeConfig parseGoogleServicesJson(String rawJson) {
+    final decoded = jsonDecode(rawJson);
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('Invalid google-services.json file.');
+    }
+
+    final projectInfo = decoded['project_info'];
+    if (projectInfo is! Map) {
+      throw const FormatException(
+        'Missing project_info in google-services.json.',
+      );
+    }
+
+    final projectId = (projectInfo['project_id'] ?? '').toString().trim();
+    final projectNumber =
+        (projectInfo['project_number'] ?? '').toString().trim();
+    final storageBucket =
+        (projectInfo['storage_bucket'] ?? '').toString().trim();
+
+    final clients = decoded['client'];
+    if (clients is! List || clients.isEmpty) {
+      throw const FormatException(
+        'No Android app client found in google-services.json.',
+      );
+    }
+
+    Map? selectedClient;
+    for (final c in clients) {
+      if (c is Map) {
+        final info = c['client_info'];
+        final androidInfo =
+            info is Map ? info['android_client_info'] : null;
+        final pkg = androidInfo is Map ? androidInfo['package_name'] : null;
+        if (pkg == _androidPackageName) {
+          selectedClient = c;
+          break;
+        }
+      }
+    }
+    selectedClient ??= clients.firstWhere(
+      (c) => c is Map,
+      orElse: () => null,
+    ) as Map?;
+
+    if (selectedClient == null) {
+      throw const FormatException(
+        'Could not read client info from google-services.json.',
+      );
+    }
+
+    final clientInfo = selectedClient['client_info'];
+    final appId = clientInfo is Map
+        ? (clientInfo['mobilesdk_app_id'] ?? '').toString().trim()
+        : '';
+
+    final apiKeys = selectedClient['api_key'];
+    String apiKey = '';
+    if (apiKeys is List && apiKeys.isNotEmpty && apiKeys.first is Map) {
+      apiKey = ((apiKeys.first as Map)['current_key'] ?? '').toString().trim();
+    }
+
+    final config = FirebaseRuntimeConfig(
+      apiKey: apiKey,
+      appId: appId,
+      messagingSenderId: projectNumber,
+      projectId: projectId,
+      storageBucket: storageBucket.isNotEmpty ? storageBucket : null,
+    );
+
+    if (!config.isValid) {
+      throw const FormatException(
+        'google-services.json is missing required Firebase fields (api_key, mobilesdk_app_id, project_id, or project_number).',
+      );
+    }
+
+    return config;
+  }
+
+  static Future<FirebaseRuntimeConfig?> loadSavedRuntimeConfig() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_kRuntimeConfigKey);
+      if (raw == null || raw.trim().isEmpty) return null;
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) return null;
+      final cfg = FirebaseRuntimeConfig.fromJson(decoded);
+      return cfg.isValid ? cfg : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> saveRuntimeConfig(FirebaseRuntimeConfig config) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kRuntimeConfigKey, jsonEncode(config.toJson()));
+  }
+
+  /// Lets the user pick `google-services.json` directly on their phone and
+  /// initializes Firebase immediately without rebuilding the APK.
+  static Future<FirebaseRuntimeConfig?> pickAndConfigureGoogleServicesJson() async {
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['json'],
+    );
+    if (result == null || result.files.single.path == null) {
+      return null;
+    }
+
+    final raw = await File(result.files.single.path!).readAsString(
+      encoding: utf8,
+    );
+    final config = parseGoogleServicesJson(raw);
+    await saveRuntimeConfig(config);
+
+    // Re-initialize default Firebase app if needed
+    if (Firebase.apps.isNotEmpty) {
+      try {
+        await Firebase.apps.first.delete();
+      } catch (_) {}
+    }
+    await Firebase.initializeApp(options: config.toFirebaseOptions());
+    return config;
+  }
+
   static Future<bool> ensureInitialized() async {
     if (Firebase.apps.isNotEmpty) return true;
+
+    // 1. Try saved runtime config imported via Settings
+    final savedConfig = await loadSavedRuntimeConfig();
+    if (savedConfig != null) {
+      try {
+        await Firebase.initializeApp(options: savedConfig.toFirebaseOptions());
+        return Firebase.apps.isNotEmpty;
+      } catch (_) {
+        // Fall through to default native initialization
+      }
+    }
+
+    // 2. Try native bundled google-services.json
     try {
       await Firebase.initializeApp();
       return Firebase.apps.isNotEmpty;
@@ -62,7 +260,7 @@ class FirebaseSyncService {
     final ready = await ensureInitialized();
     if (!ready) {
       throw StateError(
-        'Firebase is not configured yet. Please add android/app/google-services.json and rebuild the app.',
+        'Firebase is not configured yet. Tap "Import google-services.json" below (or place google-services.json in android/app/ and rebuild).',
       );
     }
 
@@ -138,7 +336,7 @@ class FirebaseSyncService {
     final ready = await ensureInitialized();
     if (!ready) {
       throw StateError(
-        'Firebase is not configured yet. Please add android/app/google-services.json and rebuild the app.',
+        'Firebase is not configured yet. Tap "Import google-services.json" below (or place google-services.json in android/app/ and rebuild).',
       );
     }
 

@@ -593,6 +593,120 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  Future<void> _importGoogleServicesJson() async {
+    final state = context.read<AppState>();
+    final s = state.strings;
+    try {
+      final config = await state.importFirebaseGoogleServicesJson();
+      if (config != null && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('${s.firebaseConnected}: ${config.projectId}'),
+            backgroundColor: Colors.green.shade700,
+          ),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$e'), backgroundColor: Colors.red.shade700),
+      );
+    }
+  }
+
+  Future<void> _showCloudSetupInfoDialog() async {
+    final state = context.read<AppState>();
+    final s = state.strings;
+    const pkg = 'com.fruitpos.fruit_wholesale_pos';
+    final sha1 = state.appSignatureSha1;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(s.cloudSetupInfo),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                s.t(
+                  'Firebase සහ Google Drive ක්‍රියාත්මක කිරීමට පහත Package Name සහ SHA-1 අගය Firebase Console (Project Settings -> Android App) වෙත එක් කරන්න:',
+                  'To enable Firebase Sync and Google Drive Sign-In (fixes Error 10), register this Package Name and SHA-1 fingerprint in Firebase Console → Project Settings → Android App, then enable Cloud Firestore & Google Drive API:',
+                ),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'Package Name',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+              ),
+              const SizedBox(height: 4),
+              Row(
+                children: [
+                  const Expanded(
+                    child: SelectableText(
+                      pkg,
+                      style: TextStyle(fontFamily: 'monospace', fontSize: 12),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.copy, size: 18),
+                    onPressed: () async {
+                      await Clipboard.setData(const ClipboardData(text: pkg));
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Package name copied')),
+                        );
+                      }
+                    },
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'APK SHA-1 Fingerprint',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+              ),
+              const SizedBox(height: 4),
+              Row(
+                children: [
+                  Expanded(
+                    child: SelectableText(
+                      sha1.isNotEmpty ? sha1 : 'Unavailable on this platform',
+                      style: const TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+                  if (sha1.isNotEmpty)
+                    IconButton(
+                      icon: const Icon(Icons.copy, size: 18),
+                      onPressed: () async {
+                        await Clipboard.setData(ClipboardData(text: sha1));
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('SHA-1 copied')),
+                          );
+                        }
+                      },
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(s.close),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _syncFirebase() async {
     await _saveForm(showToast: false);
     if (!mounted) return;
@@ -1758,9 +1872,46 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     const Divider(height: 20),
 
                     // Google Firebase Online Database Sync
-                    Text(
-                      s.firebaseSyncTitle,
-                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                s.firebaseSyncTitle,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              Text(
+                                state.firebaseProjectId != null
+                                    ? '${s.firebaseConnected}: ${state.firebaseProjectId}'
+                                    : s.firebaseNotConfigured,
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .bodySmall
+                                    ?.copyWith(
+                                      color: state.firebaseProjectId != null
+                                          ? Colors.green.shade700
+                                          : Colors.orange.shade800,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        TextButton.icon(
+                          onPressed: state.isSyncingCloud
+                              ? null
+                              : _importGoogleServicesJson,
+                          icon: const Icon(Icons.upload_file, size: 18),
+                          label: Text(
+                            s.t('JSON එක් කරන්න', 'Import JSON'),
+                          ),
+                        ),
+                      ],
                     ),
                     if (settings.lastFirebaseSyncAt.isNotEmpty)
                       Padding(
@@ -1866,6 +2017,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           ),
                         ),
                       ],
+                    ),
+                    const SizedBox(height: 10),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        onPressed: _showCloudSetupInfoDialog,
+                        icon: const Icon(Icons.help_outline, size: 18),
+                        label: Text(s.cloudSetupInfo),
+                      ),
                     ),
                   ],
                 ),

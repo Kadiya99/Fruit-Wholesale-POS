@@ -308,5 +308,36 @@ void main() {
       ),
       'phone_94750750651',
     );
+
+    // Runtime google-services.json parsing
+    const sampleGoogleServices = '''
+    {
+      "project_info": {
+        "project_number": "123456789012",
+        "project_id": "fruit-pos-demo",
+        "storage_bucket": "fruit-pos-demo.appspot.com"
+      },
+      "client": [
+        {
+          "client_info": {
+            "mobilesdk_app_id": "1:123456789012:android:abcdef1234567890",
+            "android_client_info": {
+              "package_name": "com.fruitpos.fruit_wholesale_pos"
+            }
+          },
+          "api_key": [
+            { "current_key": "AIzaSyDemoKeyForTestingOnly12345" }
+          ]
+        }
+      ]
+    }
+    ''';
+    final parsedFb =
+        FirebaseSyncService.parseGoogleServicesJson(sampleGoogleServices);
+    expect(parsedFb.projectId, 'fruit-pos-demo');
+    expect(parsedFb.messagingSenderId, '123456789012');
+    expect(parsedFb.apiKey, 'AIzaSyDemoKeyForTestingOnly12345');
+    expect(parsedFb.appId, '1:123456789012:android:abcdef1234567890');
+    expect(parsedFb.isValid, isTrue);
   });
 }

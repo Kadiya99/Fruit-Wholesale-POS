@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter/services.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:googleapis/drive/v3.dart' as drive;
 import 'package:http/http.dart' as http;
@@ -69,7 +70,18 @@ class GoogleDriveBackupService {
   }
 
   Future<GoogleSignInAccount?> signIn() async {
-    return _googleSignIn.signIn();
+    try {
+      return await _googleSignIn.signIn();
+    } on PlatformException catch (e) {
+      if (e.code == 'sign_in_failed' &&
+          ((e.message ?? '').contains('10:') ||
+              (e.message ?? '').contains(' 10'))) {
+        throw StateError(
+          'Google Sign-In Error 10 (OAuth SHA-1 not registered). Open "Cloud Setup Info (SHA-1)" below, copy this APK\'s SHA-1 fingerprint into Firebase Console / Google Cloud Android OAuth for com.fruitpos.fruit_wholesale_pos, and enable the Google Drive API.',
+        );
+      }
+      rethrow;
+    }
   }
 
   Future<void> signOut() async {
@@ -79,7 +91,7 @@ class GoogleDriveBackupService {
   Future<(drive.DriveApi, _GoogleAuthClient)> _createDriveClient() async {
     GoogleSignInAccount? account =
         _googleSignIn.currentUser ?? await signInSilently();
-    account ??= await _googleSignIn.signIn();
+    account ??= await signIn();
     if (account == null) {
       throw StateError('Google Sign-In was cancelled.');
     }

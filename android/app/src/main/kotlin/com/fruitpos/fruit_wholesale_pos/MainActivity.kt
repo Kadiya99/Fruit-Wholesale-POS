@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import java.security.MessageDigest
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -85,9 +86,37 @@ class MainActivity : FlutterActivity() {
                             result.error("SMS_ERROR", e.message, null)
                         }
                     }
+                    "getAppSignatureSha1" -> {
+                        try {
+                            result.success(computeAppSha1())
+                        } catch (e: Exception) {
+                            result.error("SHA1_ERROR", e.message, null)
+                        }
+                    }
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun computeAppSha1(): String {
+        val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val info = packageManager.getPackageInfo(
+                packageName,
+                PackageManager.GET_SIGNING_CERTIFICATES
+            )
+            info.signingInfo?.apkContentsSigners
+                ?: info.signingInfo?.signingCertificateHistory
+        } else {
+            val info = packageManager.getPackageInfo(
+                packageName,
+                PackageManager.GET_SIGNATURES
+            )
+            info.signatures
+        }
+        val certBytes = signatures?.firstOrNull()?.toByteArray() ?: return ""
+        val digest = MessageDigest.getInstance("SHA-1").digest(certBytes)
+        return digest.joinToString(":") { "%02X".format(it) }
     }
 
     private fun ensureBluetoothPermission(
