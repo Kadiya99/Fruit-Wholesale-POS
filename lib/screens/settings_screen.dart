@@ -1,0 +1,1958 @@
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:intl/intl.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+
+import '../l10n/app_strings.dart';
+import '../models/shop_settings.dart';
+import '../providers/app_state.dart';
+import '../services/backup_service.dart';
+import '../services/database_service.dart';
+import '../services/google_drive_backup_service.dart';
+import '../services/receipt_renderer.dart';
+import '../services/thermal_printer_service.dart';
+import '../widgets/license_gate.dart';
+import 'fruit_list_screen.dart';
+import 'lock_screen.dart';
+import 'phone_signin_screen.dart';
+import 'pre_setup_screen.dart';
+
+class SettingsScreen extends StatefulWidget {
+  const SettingsScreen({super.key});
+
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  final _picker = ImagePicker();
+  static final _dateFmt = DateFormat('yyyy-MM-dd');
+  static final _timeFmt = DateFormat('yyyy-MM-dd HH:mm');
+  String? _googleEmail;
+
+  late TextEditingController _shopSiCtrl;
+  late TextEditingController _shopEnCtrl;
+  late TextEditingController _addressCtrl;
+  late List<TextEditingController> _phoneCtrls;
+  late TextEditingController _commCtrl;
+  late TextEditingController _footerSiCtrl;
+  late TextEditingController _footerEnCtrl;
+  late TextEditingController _ipCtrl;
+  late TextEditingController _portCtrl;
+  late PaperWidth _paperWidth;
+  late PrinterConnectionType _printerType;
+  late String _btName;
+  late String _btAddress;
+  late int _logoScale;
+  late bool _showShopDetailsOnBill;
+  late double _footerFontSize;
+  late bool _footerBold;
+  late bool _footerItalic;
+  late bool _footerUnderline;
+  late int _printContrast;
+  late int _autoRefreshSeconds;
+  bool _initialized = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_initialized) {
+      final settings = context.read<AppState>().settings;
+      _shopSiCtrl = TextEditingController(text: settings.shopNameSi);
+      _shopEnCtrl = TextEditingController(text: settings.shopNameEn);
+      _addressCtrl = TextEditingController(text: settings.address);
+      _phoneCtrls = settings.phones.isNotEmpty
+          ? settings.phones.map((p) => TextEditingController(text: p)).toList()
+          : [TextEditingController()];
+      _commCtrl = TextEditingController(
+          text: settings.commissionPercent.toStringAsFixed(1));
+      _footerSiCtrl = TextEditingController(text: settings.receiptFooterSi);
+      _footerEnCtrl = TextEditingController(text: settings.receiptFooterEn);
+      _ipCtrl = TextEditingController(text: settings.printerIp);
+      _portCtrl = TextEditingController(text: settings.printerPort.toString());
+      _paperWidth = settings.paperWidth;
+      _printerType = settings.printerType;
+      _btName = settings.bluetoothPrinterName;
+      _btAddress = settings.bluetoothPrinterAddress;
+      _logoScale = settings.thermalLogoScale;
+      _showShopDetailsOnBill = settings.showShopDetailsOnBill;
+      _footerFontSize = settings.footerFontSize;
+      _footerBold = settings.footerBold;
+      _footerItalic = settings.footerItalic;
+      _footerUnderline = settings.footerUnderline;
+      _printContrast = settings.printContrast;
+      _autoRefreshSeconds = settings.autoRefreshSeconds;
+      _initialized = true;
+      _loadGoogleAccountStatus();
+    }
+  }
+
+  Future<void> _loadGoogleAccountStatus() async {
+    final state = context.read<AppState>();
+    if (!state.isFullAccess) return;
+    final user = await state.googleDriveService.signInSilently();
+    if (mounted) {
+      setState(() => _googleEmail = user?.email);
+    }
+  }
+
+  @override
+  void dispose() {
+    _shopSiCtrl.dispose();
+    _shopEnCtrl.dispose();
+    _addressCtrl.dispose();
+    for (final c in _phoneCtrls) {
+      c.dispose();
+    }
+    _commCtrl.dispose();
+    _footerSiCtrl.dispose();
+    _footerEnCtrl.dispose();
+    _ipCtrl.dispose();
+    _portCtrl.dispose();
+    super.dispose();
+  }
+
+  void _applySettingsToControllers(ShopSettings settings) {
+    _shopSiCtrl.text = settings.shopNameSi;
+    _shopEnCtrl.text = settings.shopNameEn;
+    _addressCtrl.text = settings.address;
+    for (final c in _phoneCtrls) {
+      c.dispose();
+    }
+    _phoneCtrls = settings.phones.isNotEmpty
+        ? settings.phones.map((p) => TextEditingController(text: p)).toList()
+        : [TextEditingController()];
+    _commCtrl.text = settings.commissionPercent.toStringAsFixed(1);
+    _footerSiCtrl.text = settings.receiptFooterSi;
+    _footerEnCtrl.text = settings.receiptFooterEn;
+    _ipCtrl.text = settings.printerIp;
+    _portCtrl.text = settings.printerPort.toString();
+    _paperWidth = settings.paperWidth;
+    _printerType = settings.printerType;
+    _btName = settings.bluetoothPrinterName;
+    _btAddress = settings.bluetoothPrinterAddress;
+    _logoScale = settings.thermalLogoScale;
+    _showShopDetailsOnBill = settings.showShopDetailsOnBill;
+    _footerFontSize = settings.footerFontSize;
+    _footerBold = settings.footerBold;
+    _footerItalic = settings.footerItalic;
+    _footerUnderline = settings.footerUnderline;
+    _printContrast = settings.printContrast;
+    _autoRefreshSeconds = settings.autoRefreshSeconds;
+  }
+
+  Future<void> _saveForm({bool showToast = true}) async {
+    final state = context.read<AppState>();
+    final s = state.strings;
+    final comm = double.tryParse(_commCtrl.text.trim()) ?? 10.0;
+    final port = int.tryParse(_portCtrl.text.trim()) ?? 9100;
+    final rawPhones = _phoneCtrls
+        .map((c) => c.text.trim())
+        .where((t) => t.isNotEmpty)
+        .toList();
+    final phones = state.isFullAccess ? rawPhones : rawPhones.take(1).toList();
+
+    final updated = state.settings.copyWith(
+      shopNameSi: _shopSiCtrl.text.trim(),
+      shopNameEn: _shopEnCtrl.text.trim(),
+      address: _addressCtrl.text.trim(),
+      phones: phones,
+      commissionPercent: comm.clamp(0.0, 100.0),
+      thermalLogoScale:
+          state.isFullAccess ? _logoScale : state.settings.thermalLogoScale,
+      showShopDetailsOnBill: _showShopDetailsOnBill,
+      receiptFooterSi: state.isFullAccess
+          ? _footerSiCtrl.text.trim()
+          : state.settings.receiptFooterSi,
+      receiptFooterEn: state.isFullAccess
+          ? _footerEnCtrl.text.trim()
+          : state.settings.receiptFooterEn,
+      footerFontSize: state.isFullAccess
+          ? _footerFontSize.clamp(12.0, 30.0)
+          : state.settings.footerFontSize,
+      footerBold: state.isFullAccess ? _footerBold : state.settings.footerBold,
+      footerItalic:
+          state.isFullAccess ? _footerItalic : state.settings.footerItalic,
+      footerUnderline: state.isFullAccess
+          ? _footerUnderline
+          : state.settings.footerUnderline,
+      printerType: _printerType,
+      printerIp: _ipCtrl.text.trim(),
+      printerPort: port,
+      bluetoothPrinterName: _btName,
+      bluetoothPrinterAddress: _btAddress,
+      paperWidth: _paperWidth,
+      printContrast: _printContrast.clamp(0, 100),
+      autoRefreshSeconds: state.isFullAccess ? _autoRefreshSeconds : 0,
+    );
+    await state.updateSettings(updated);
+    if (showToast && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(s.t('සැකසුම් සුරැකිණි', 'Settings saved')),
+          backgroundColor: Colors.green.shade700,
+        ),
+      );
+    }
+  }
+
+  Future<void> _pickLogo({required bool isThermalHeader}) async {
+    final state = context.read<AppState>();
+    final picked = await _picker.pickImage(source: ImageSource.gallery);
+    if (picked == null) return;
+
+    final savedPath = await state.saveBrandingImage(
+      sourcePath: picked.path,
+      targetName: isThermalHeader ? 'thermal_header' : 'company_logo',
+    );
+
+    final updated = isThermalHeader
+        ? state.settings.copyWith(thermalHeaderPath: savedPath)
+        : state.settings.copyWith(companyLogoPath: savedPath);
+    await state.updateSettings(updated);
+  }
+
+  Future<void> _selectBluetoothPrinter() async {
+    final s = context.read<AppState>().strings;
+    try {
+      final devices =
+          await ThermalPrinterService().getPairedBluetoothDevices();
+      if (!mounted) return;
+      if (devices.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(s.noPairedBluetooth)),
+        );
+        return;
+      }
+      final picked = await showDialog<PairedBluetoothDevice>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(s.selectBluetoothPrinter),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: ListView.builder(
+              shrinkWrap: true,
+              itemCount: devices.length,
+              itemBuilder: (_, i) {
+                final d = devices[i];
+                return ListTile(
+                  leading: const Icon(Icons.bluetooth),
+                  title: Text(d.name),
+                  subtitle: Text(d.address),
+                  onTap: () => Navigator.pop(ctx, d),
+                );
+              },
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: Text(s.cancel),
+            ),
+          ],
+        ),
+      );
+      if (picked != null && mounted) {
+        setState(() {
+          _btName = picked.name;
+          _btAddress = picked.address;
+        });
+        await _saveForm(showToast: false);
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$e'), backgroundColor: Colors.red.shade700),
+      );
+    }
+  }
+
+  Future<void> _toggleAppLock(bool enable) async {
+    final state = context.read<AppState>();
+    final s = state.strings;
+    if (enable) {
+      String pin = state.settings.appLockPin;
+      if (pin.length != 4) {
+        final created = await showPinSetupDialog(context);
+        if (created == null) return;
+        pin = created;
+      }
+      await state.updateSettings(
+        state.settings.copyWith(appLockEnabled: true, appLockPin: pin),
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(s.pinSaved),
+            backgroundColor: Colors.green.shade700,
+          ),
+        );
+      }
+    } else {
+      await state.updateSettings(
+        state.settings.copyWith(appLockEnabled: false),
+      );
+    }
+  }
+
+  Future<void> _changePin() async {
+    final state = context.read<AppState>();
+    final s = state.strings;
+    final created = await showPinSetupDialog(context);
+    if (created == null) return;
+    await state.updateSettings(
+      state.settings.copyWith(appLockEnabled: true, appLockPin: created),
+    );
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(s.pinSaved),
+          backgroundColor: Colors.green.shade700,
+        ),
+      );
+    }
+  }
+
+  /// Shows Test Print preview BEFORE printing, with live Contrast adjustment slider!
+  Future<void> _openInteractiveTestPrintPreview() async {
+    await _saveForm(showToast: false);
+    if (!mounted) return;
+    final state = context.read<AppState>();
+    final s = state.strings;
+
+    int modalContrast = _printContrast;
+    RenderedReceipt rendered = await ReceiptRenderer.renderTestPrint(
+      settings: state.settings.copyWith(printContrast: modalContrast),
+      strings: s,
+      simulateThermalMonochrome: true,
+    );
+    if (!mounted) return;
+
+    bool printing = false;
+    bool rendering = false;
+    String? statusMsg;
+    bool isErr = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => Dialog(
+          insetPadding: const EdgeInsets.all(16),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460, maxHeight: 760),
+            child: Column(
+              children: [
+                AppBar(
+                  title: Text(s.previewBeforePrint),
+                  automaticallyImplyLeading: false,
+                  actions: [
+                    IconButton(
+                      icon: const Icon(Icons.close),
+                      onPressed: () => Navigator.pop(ctx),
+                    ),
+                  ],
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            '${s.printContrast}: $modalContrast%',
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                          Text(
+                            '${s.lightContrast} ↔ ${s.darkContrast}',
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ],
+                      ),
+                      Slider(
+                        value: modalContrast.toDouble(),
+                        min: 0,
+                        max: 100,
+                        divisions: 20,
+                        label: '$modalContrast%',
+                        onChanged: (v) {
+                          setModalState(() => modalContrast = v.round());
+                        },
+                        onChangeEnd: (v) async {
+                          final nextVal = v.round();
+                          setModalState(() => rendering = true);
+                          setState(() => _printContrast = nextVal);
+                          await state.updateSettings(
+                            state.settings.copyWith(printContrast: nextVal),
+                          );
+                          final updated = await ReceiptRenderer.renderTestPrint(
+                            settings: state.settings,
+                            strings: s,
+                            simulateThermalMonochrome: true,
+                          );
+                          if (ctx.mounted) {
+                            setModalState(() {
+                              rendered = updated;
+                              rendering = false;
+                            });
+                          }
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: Container(
+                    color: Colors.grey.shade200,
+                    width: double.infinity,
+                    child: rendering
+                        ? const Center(child: CircularProgressIndicator())
+                        : SingleChildScrollView(
+                            padding: const EdgeInsets.all(16),
+                            child: Center(
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color:
+                                          Colors.black.withValues(alpha: 0.12),
+                                      blurRadius: 10,
+                                      offset: const Offset(0, 4),
+                                    ),
+                                  ],
+                                ),
+                                child: Image.memory(
+                                  rendered.previewPngBytes,
+                                  fit: BoxFit.contain,
+                                ),
+                              ),
+                            ),
+                          ),
+                  ),
+                ),
+                if (statusMsg != null)
+                  Container(
+                    width: double.infinity,
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    color: isErr ? Colors.red.shade50 : Colors.green.shade50,
+                    child: Text(
+                      statusMsg!,
+                      style: TextStyle(
+                        color:
+                            isErr ? Colors.red.shade800 : Colors.green.shade800,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: () => Navigator.pop(ctx),
+                          child: Text(s.close),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: FilledButton.icon(
+                          onPressed: (printing || rendering)
+                              ? null
+                              : () async {
+                                  setModalState(() {
+                                    printing = true;
+                                    statusMsg = null;
+                                  });
+                                  try {
+                                    await ThermalPrinterService()
+                                        .printUsingSettings(
+                                      settings: state.settings,
+                                      escPosBytes: rendered.escPosBytes,
+                                    );
+                                    if (ctx.mounted) {
+                                      setModalState(() {
+                                        printing = false;
+                                        isErr = false;
+                                        statusMsg = s.t(
+                                            'පරීක්ෂණ මුද්‍රණය සාර්ථකයි!',
+                                            'Test print sent successfully!');
+                                      });
+                                    }
+                                  } catch (e) {
+                                    if (ctx.mounted) {
+                                      setModalState(() {
+                                        printing = false;
+                                        isErr = true;
+                                        statusMsg = '${s.t("දෝෂය", "Error")}: $e';
+                                      });
+                                    }
+                                  }
+                                },
+                          icon: printing
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : const Icon(Icons.print),
+                          label: Text(s.printReceipt),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _exportJson() async {
+    await _saveForm(showToast: false);
+    if (!mounted) return;
+    final s = context.read<AppState>().strings;
+    try {
+      final path = await BackupService(DatabaseService.instance)
+          .exportAndShareBackup();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+              '${s.t("දත්ත, සැකසුම් සහ පින්තූර Backup සුරැකිණි", "Full backup (data, settings & images) saved")}: $path'),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$e'), backgroundColor: Colors.red.shade700),
+      );
+    }
+  }
+
+  Future<void> _importJson() async {
+    final state = context.read<AppState>();
+    final s = state.strings;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(s.importBackup),
+        content: Text(
+          s.t(
+            'මෙය දැනට ඇති සියලුම දත්ත, සැකසුම් සහ Logo පින්තූර Backup ගොනුව මගින් ප්‍රතිස්ථාපනය කරයි. ඉදිරියට යන්නද?',
+            'This will replace all current local records, settings, and branding images with the selected backup JSON. Continue?',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(s.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(s.confirm),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+
+    try {
+      final restored = await BackupService(DatabaseService.instance)
+          .pickAndRestoreBackup();
+      if (restored) {
+        await state.reloadSettingsAndData();
+        if (!mounted) return;
+        setState(() {
+          _applySettingsToControllers(state.settings);
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(s.t('දත්ත, සැකසුම් සහ පින්තූර සාර්ථකව Restore කරන ලදී',
+                'Data, settings & images restored successfully')),
+            backgroundColor: Colors.green.shade700,
+          ),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$e'), backgroundColor: Colors.red.shade700),
+      );
+    }
+  }
+
+  Future<void> _syncFirebase() async {
+    await _saveForm(showToast: false);
+    if (!mounted) return;
+    final state = context.read<AppState>();
+    final s = state.strings;
+    try {
+      final syncedAt = await state.syncToFirebaseNow();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '${s.firebaseSyncTitle}: ${_timeFmt.format(syncedAt)}',
+          ),
+          backgroundColor: Colors.green.shade700,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$e'), backgroundColor: Colors.red.shade700),
+      );
+    }
+  }
+
+  Future<void> _restoreFirebase() async {
+    final state = context.read<AppState>();
+    final s = state.strings;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(s.firebaseRestore),
+        content: Text(
+          s.t(
+            'Firebase හි සුරැකි දත්ත මගින් දැනට ඇති සියලුම දත්ත ප්‍රතිස්ථාපනය වේ. ඉදිරියට යන්නද?',
+            'This will replace current local data with your latest Firebase cloud database snapshot. Continue?',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(s.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(s.confirm),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+
+    try {
+      await state.restoreFromFirebaseNow();
+      if (!mounted) return;
+      setState(() {
+        _applySettingsToControllers(state.settings);
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            s.t('Firebase වෙතින් දත්ත සාර්ථකව Restore කරන ලදී',
+                'Database restored from Firebase successfully'),
+          ),
+          backgroundColor: Colors.green.shade700,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$e'), backgroundColor: Colors.red.shade700),
+      );
+    }
+  }
+
+  Future<void> _connectOrDisconnectGoogle() async {
+    final state = context.read<AppState>();
+    try {
+      if (_googleEmail != null) {
+        await state.googleDriveService.signOut();
+        if (mounted) setState(() => _googleEmail = null);
+      } else {
+        final account = await state.googleDriveService.signIn();
+        if (mounted) setState(() => _googleEmail = account?.email);
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$e'), backgroundColor: Colors.red.shade700),
+      );
+    }
+  }
+
+  Future<void> _backupToGoogleDrive() async {
+    await _saveForm(showToast: false);
+    if (!mounted) return;
+    final state = context.read<AppState>();
+    final s = state.strings;
+    try {
+      final file = await state.backupToGoogleDriveNow();
+      if (!mounted) return;
+      setState(() {
+        _googleEmail = state.googleDriveService.currentUser?.email ?? _googleEmail;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '${s.t("Google Drive Backup සාර්ථකයි", "Uploaded to Google Drive")}: ${file.name}',
+          ),
+          backgroundColor: Colors.green.shade700,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$e'), backgroundColor: Colors.red.shade700),
+      );
+    }
+  }
+
+  Future<void> _restoreFromGoogleDrive() async {
+    final state = context.read<AppState>();
+    final s = state.strings;
+    try {
+      final files = await state.listGoogleDriveBackups();
+      if (!mounted) return;
+      setState(() {
+        _googleEmail = state.googleDriveService.currentUser?.email ?? _googleEmail;
+      });
+      if (files.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(s.noCloudBackupsFound)),
+        );
+        return;
+      }
+
+      final chosen = await showDialog<DriveBackupFile>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(s.selectCloudBackup),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: ListView.builder(
+              shrinkWrap: true,
+              itemCount: files.length,
+              itemBuilder: (_, i) {
+                final f = files[i];
+                final kb = f.sizeBytes != null
+                    ? '${(f.sizeBytes! / 1024).toStringAsFixed(1)} KB'
+                    : '';
+                final ts = f.modifiedTime != null
+                    ? _timeFmt.format(f.modifiedTime!)
+                    : '';
+                return ListTile(
+                  leading: const Icon(Icons.cloud_done_outlined),
+                  title: Text(f.name, overflow: TextOverflow.ellipsis),
+                  subtitle: Text([ts, kb].where((e) => e.isNotEmpty).join(' • ')),
+                  onTap: () => Navigator.pop(ctx, f),
+                );
+              },
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: Text(s.cancel),
+            ),
+          ],
+        ),
+      );
+
+      if (chosen == null || !mounted) return;
+
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(s.googleDriveRestore),
+          content: Text(
+            s.t(
+              '${chosen.name} ගොනුව මගින් දැනට ඇති සියලුම දත්ත ප්‍රතිස්ථාපනය වේ. ඉදිරියට යන්නද?',
+              'Restore ${chosen.name}? This will replace all current local records, settings, and branding images.',
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(s.cancel),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(s.confirm),
+            ),
+          ],
+        ),
+      );
+      if (ok != true || !mounted) return;
+
+      await state.restoreFromGoogleDrive(chosen.id);
+      if (!mounted) return;
+      setState(() {
+        _applySettingsToControllers(state.settings);
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            s.t('Google Drive වෙතින් දත්ත සාර්ථකව Restore කරන ලදී',
+                'Restored from Google Drive successfully'),
+          ),
+          backgroundColor: Colors.green.shade700,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$e'), backgroundColor: Colors.red.shade700),
+      );
+    }
+  }
+
+  String _formatIsoTimestamp(String raw) {
+    final dt = DateTime.tryParse(raw);
+    if (dt == null) return '-';
+    return _timeFmt.format(dt.toLocal());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = context.watch<AppState>();
+    final s = state.strings;
+    final settings = state.settings;
+    final isFull = state.isFullAccess;
+    final license = state.licenseResult;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(s.settingsTitle),
+        actions: [
+          FilledButton.icon(
+            onPressed: _saveForm,
+            icon: const Icon(Icons.save_outlined),
+            label: Text(s.save),
+          ),
+          const SizedBox(width: 8),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(14),
+        children: [
+          // Account & License Card (v1.1.0)
+          Card(
+            color: isFull
+                ? Colors.green.withValues(alpha: 0.1)
+                : Colors.amber.withValues(alpha: 0.1),
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        isFull
+                            ? Icons.verified_outlined
+                            : Icons.workspace_premium_outlined,
+                        color: isFull
+                            ? Colors.green.shade800
+                            : Colors.amber.shade900,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          s.accountAndLicense,
+                          style: Theme.of(context)
+                              .textTheme
+                              .titleMedium
+                              ?.copyWith(fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                      Chip(
+                        label: Text(
+                          isFull
+                              ? s.fullAccessMode
+                              : license.isExpired
+                                  ? s.licenseExpiredBadge
+                                  : s.freeTierMode,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  if (settings.signedInPhone.isNotEmpty)
+                    Text('${s.phone}: ${settings.signedInPhone}'),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '${s.deviceIdLabel}: ${state.deviceId}',
+                          style: const TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: s.copyDeviceId,
+                        icon: const Icon(Icons.copy, size: 18),
+                        onPressed: () async {
+                          await Clipboard.setData(
+                            ClipboardData(text: state.deviceId),
+                          );
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text(s.deviceIdCopied)),
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                  if (license.expiryDate != null)
+                    Text(
+                      '${s.validUntil}: ${_dateFmt.format(license.expiryDate!)}${isFull ? ' (${license.daysRemaining} ${s.daysRemaining})' : ''}',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  const SizedBox(height: 10),
+                  FilledButton.tonalIcon(
+                    onPressed: () async {
+                      await Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) =>
+                              const PhoneSignInScreen(openedFromSettings: true),
+                        ),
+                      );
+                      if (mounted) {
+                        setState(() {
+                          _applySettingsToControllers(
+                              context.read<AppState>().settings);
+                        });
+                      }
+                    },
+                    icon: const Icon(Icons.vpn_key_outlined),
+                    label: Text(s.activateLicense),
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+          const SizedBox(height: 12),
+
+          // Day / Night Mode & Language
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    s.themeModeTitle,
+                    style: Theme.of(context)
+                        .textTheme
+                        .titleMedium
+                        ?.copyWith(fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 10),
+                  SegmentedButton<bool>(
+                    segments: [
+                      ButtonSegment(
+                        value: false,
+                        label: Text(s.dayMode),
+                        icon: const Icon(Icons.light_mode_outlined),
+                      ),
+                      ButtonSegment(
+                        value: true,
+                        label: Text(s.nightMode),
+                        icon: const Icon(Icons.dark_mode_outlined),
+                      ),
+                    ],
+                    selected: {settings.darkMode},
+                    onSelectionChanged: (sel) {
+                      state.updateSettings(
+                        settings.copyWith(darkMode: sel.first),
+                      );
+                    },
+                  ),
+                  const Divider(height: 24),
+                  Text(
+                    s.languageSetting,
+                    style: Theme.of(context)
+                        .textTheme
+                        .titleMedium
+                        ?.copyWith(fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 10),
+                  SegmentedButton<AppLanguage>(
+                    segments: const [
+                      ButtonSegment(
+                        value: AppLanguage.si,
+                        label: Text('සිංහල (Sinhala)'),
+                      ),
+                      ButtonSegment(
+                        value: AppLanguage.en,
+                        label: Text('English'),
+                      ),
+                    ],
+                    selected: {settings.language},
+                    onSelectionChanged: (sel) {
+                      state.updateSettings(
+                        settings.copyWith(language: sel.first),
+                      );
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+          const SizedBox(height: 12),
+
+          // Fruit Catalog & Pre-Setup Wizard Shortcuts
+          Card(
+            child: Column(
+              children: [
+                ListTile(
+                  leading: CircleAvatar(
+                    backgroundColor:
+                        Theme.of(context).colorScheme.primaryContainer,
+                    child: const Icon(Icons.eco_outlined),
+                  ),
+                  title: Text(
+                    s.manageFruitList,
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  subtitle: Text('${state.fruits.length} ${s.fruitType}'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                          builder: (_) => const FruitListScreen()),
+                    );
+                  },
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: CircleAvatar(
+                    backgroundColor:
+                        Theme.of(context).colorScheme.secondaryContainer,
+                    child: const Icon(Icons.auto_fix_high_outlined),
+                  ),
+                  title: Text(
+                    s.runPreSetup,
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () async {
+                    await Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) =>
+                            const PreSetupScreen(openedFromSettings: true),
+                      ),
+                    );
+                    if (mounted) {
+                      setState(() {
+                        _applySettingsToControllers(
+                            context.read<AppState>().settings);
+                      });
+                    }
+                  },
+                ),
+              ],
+            ),
+          ),
+
+          const SizedBox(height: 12),
+
+          // Auto Refresh Interval (Full Access Only)
+          if (!isFull)
+            LockedFeatureCard(
+              title: s.autoRefreshTitle,
+              icon: Icons.autorenew,
+            )
+          else
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      s.autoRefreshTitle,
+                      style: Theme.of(context)
+                          .textTheme
+                          .titleMedium
+                          ?.copyWith(fontWeight: FontWeight.bold),
+                    ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final opt in [
+                          (0, s.off),
+                          (15, '15s'),
+                          (30, '30s'),
+                          (60, '1m'),
+                          (300, '5m'),
+                        ])
+                          ChoiceChip(
+                            label: Text(opt.$2),
+                            selected: _autoRefreshSeconds == opt.$1,
+                            onSelected: (_) {
+                              setState(() => _autoRefreshSeconds = opt.$1);
+                              state.updateSettings(
+                                settings.copyWith(autoRefreshSeconds: opt.$1),
+                              );
+                            },
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
+          const SizedBox(height: 12),
+
+          // Shop Profile & Multiple Phone Numbers
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    s.shopProfile,
+                    style: Theme.of(context)
+                        .textTheme
+                        .titleMedium
+                        ?.copyWith(fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _shopSiCtrl,
+                    decoration: InputDecoration(
+                      labelText: s.t('කඩේ නම (සිංහල)', 'Shop Name (Sinhala)'),
+                      border: const OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _shopEnCtrl,
+                    decoration: InputDecoration(
+                      labelText: s.t('කඩේ නම (English)', 'Shop Name (English)'),
+                      border: const OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _addressCtrl,
+                    decoration: InputDecoration(
+                      labelText: s.shopAddress,
+                      border: const OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        isFull ? s.phoneNumbers : s.phone,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      TextButton.icon(
+                        onPressed: () {
+                          if (!isFull) {
+                            showFullAccessRequiredDialog(
+                              context,
+                              featureName: s.phoneNumbers,
+                            );
+                            return;
+                          }
+                          setState(() {
+                            _phoneCtrls.add(TextEditingController());
+                          });
+                        },
+                        icon: Icon(
+                          isFull ? Icons.add_call : Icons.lock_outline,
+                          size: 18,
+                        ),
+                        label: Text(s.addPhoneNumber),
+                      ),
+                    ],
+                  ),
+                  if (!isFull)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Text(
+                        s.singlePhoneOnlyFree,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
+                  ...List.generate(isFull ? _phoneCtrls.length : 1, (idx) {
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: _phoneCtrls[idx],
+                              keyboardType: TextInputType.phone,
+                              decoration: InputDecoration(
+                                labelText: isFull
+                                    ? '${s.phone} ${idx + 1}'
+                                    : s.phone,
+                                border: const OutlineInputBorder(),
+                                prefixIcon: const Icon(Icons.phone_outlined),
+                              ),
+                            ),
+                          ),
+                          if (isFull && _phoneCtrls.length > 1)
+                            IconButton(
+                              icon: const Icon(
+                                Icons.remove_circle_outline,
+                                color: Colors.red,
+                              ),
+                              onPressed: () {
+                                setState(() {
+                                  final removed = _phoneCtrls.removeAt(idx);
+                                  removed.dispose();
+                                });
+                              },
+                            ),
+                        ],
+                      ),
+                    );
+                  }),
+                  const SizedBox(height: 6),
+                  TextField(
+                    controller: _commCtrl,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    decoration: InputDecoration(
+                      labelText: s.commissionRate,
+                      border: const OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(s.showShopDetailsOnBill),
+                    value: _showShopDetailsOnBill,
+                    onChanged: (v) =>
+                        setState(() => _showShopDetailsOnBill = v),
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+          const SizedBox(height: 12),
+
+          // Receipt Footer (Full Access Only)
+          if (!isFull)
+            LockedFeatureCard(
+              title: s.receiptFooterSettings,
+              icon: Icons.short_text,
+            )
+          else
+            Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    s.receiptFooterSettings,
+                    style: Theme.of(context)
+                        .textTheme
+                        .titleMedium
+                        ?.copyWith(fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _footerSiCtrl,
+                    maxLines: 2,
+                    decoration: InputDecoration(
+                      labelText: s.footerSinhala,
+                      border: const OutlineInputBorder(),
+                    ),
+                    onChanged: (_) => setState(() {}),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _footerEnCtrl,
+                    maxLines: 2,
+                    decoration: InputDecoration(
+                      labelText: s.footerEnglish,
+                      border: const OutlineInputBorder(),
+                    ),
+                    onChanged: (_) => setState(() {}),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    s.footerStyle,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Text('${s.fontSize}: ${_footerFontSize.round()}'),
+                      const SizedBox(width: 8),
+                      IconButton.outlined(
+                        onPressed: _footerFontSize > 12
+                            ? () => setState(() => _footerFontSize -= 2)
+                            : null,
+                        icon: const Icon(Icons.remove, size: 18),
+                      ),
+                      const SizedBox(width: 4),
+                      IconButton.outlined(
+                        onPressed: _footerFontSize < 30
+                            ? () => setState(() => _footerFontSize += 2)
+                            : null,
+                        icon: const Icon(Icons.add, size: 18),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      FilterChip(
+                        label: const Text(
+                          'B',
+                          style: TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                        selected: _footerBold,
+                        onSelected: (v) => setState(() => _footerBold = v),
+                      ),
+                      FilterChip(
+                        label: const Text(
+                          'I',
+                          style: TextStyle(fontStyle: FontStyle.italic),
+                        ),
+                        selected: _footerItalic,
+                        onSelected: (v) => setState(() => _footerItalic = v),
+                      ),
+                      FilterChip(
+                        label: const Text(
+                          'U',
+                          style: TextStyle(
+                            decoration: TextDecoration.underline,
+                          ),
+                        ),
+                        selected: _footerUnderline,
+                        onSelected: (v) =>
+                            setState(() => _footerUnderline = v),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  // Live Mini Preview of the Footer
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: Colors.grey.shade400),
+                    ),
+                    child: Text(
+                      settings.language == AppLanguage.si
+                          ? (_footerSiCtrl.text.trim().isNotEmpty
+                              ? _footerSiCtrl.text.trim()
+                              : s.rcThankYou)
+                          : (_footerEnCtrl.text.trim().isNotEmpty
+                              ? _footerEnCtrl.text.trim()
+                              : s.rcThankYou),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: Colors.black,
+                        fontSize: (_footerFontSize * 0.75).clamp(11.0, 24.0),
+                        fontWeight:
+                            _footerBold ? FontWeight.bold : FontWeight.normal,
+                        fontStyle:
+                            _footerItalic ? FontStyle.italic : FontStyle.normal,
+                        decoration: _footerUnderline
+                            ? TextDecoration.underline
+                            : TextDecoration.none,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  OutlinedButton.icon(
+                    onPressed: _openInteractiveTestPrintPreview,
+                    icon: const Icon(Icons.preview_outlined),
+                    label: Text(s.previewBeforePrint),
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+          const SizedBox(height: 12),
+
+          // Branding Assets & Bill Logo Size (50% / 75% / 100%)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    s.brandingAssets,
+                    style: Theme.of(context)
+                        .textTheme
+                        .titleMedium
+                        ?.copyWith(fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 12),
+                  _ImageAssetPickerTile(
+                    title: s.companyLogo,
+                    imagePath: settings.companyLogoPath,
+                    uploadLabel: s.uploadImage,
+                    removeLabel: s.removeImage,
+                    onPick: () => _pickLogo(isThermalHeader: false),
+                    onRemove: () => state.updateSettings(
+                      settings.copyWith(clearCompanyLogo: true),
+                    ),
+                  ),
+                  const Divider(height: 24),
+                  _ImageAssetPickerTile(
+                    title: s.thermalHeaderImage,
+                    imagePath: settings.thermalHeaderPath,
+                    uploadLabel: s.uploadImage,
+                    removeLabel: s.removeImage,
+                    onPick: () => _pickLogo(isThermalHeader: true),
+                    onRemove: () => state.updateSettings(
+                      settings.copyWith(clearThermalHeader: true),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        s.thermalLogoSize,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      if (!isFull)
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.lock,
+                                size: 14, color: Colors.amber.shade900),
+                            const SizedBox(width: 4),
+                            Text(
+                              s.fullAccessMode,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.amber.shade900,
+                              ),
+                            ),
+                          ],
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  if (!isFull)
+                    OutlinedButton.icon(
+                      onPressed: () => showFullAccessRequiredDialog(
+                        context,
+                        featureName: s.thermalLogoSize,
+                      ),
+                      icon: const Icon(Icons.lock_outline),
+                      label: Text('${s.thermalLogoSize} (${s.fullAccessMode})'),
+                    )
+                  else
+                    SegmentedButton<int>(
+                      segments: const [
+                        ButtonSegment(value: 50, label: Text('50%')),
+                        ButtonSegment(value: 75, label: Text('75%')),
+                        ButtonSegment(value: 100, label: Text('100%')),
+                      ],
+                      selected: {_logoScale},
+                      onSelectionChanged: (sel) {
+                        setState(() => _logoScale = sel.first);
+                      },
+                    ),
+                ],
+              ),
+            ),
+          ),
+
+          const SizedBox(height: 12),
+
+          // App Lock (PIN Security) — Full Access Only
+          if (!isFull)
+            LockedFeatureCard(
+              title: s.appLockTitle,
+              icon: Icons.lock_outline,
+            )
+          else
+            Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    s.appLockTitle,
+                    style: Theme.of(context)
+                        .textTheme
+                        .titleMedium
+                        ?.copyWith(fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 6),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(s.enableAppLock),
+                    value: settings.appLockEnabled,
+                    onChanged: _toggleAppLock,
+                  ),
+                  if (settings.appLockEnabled) ...[
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(s.lockOnBackground),
+                      value: settings.lockOnBackground,
+                      onChanged: (v) => state.updateSettings(
+                        settings.copyWith(lockOnBackground: v),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    OutlinedButton.icon(
+                      onPressed: _changePin,
+                      icon: const Icon(Icons.pin_outlined),
+                      label: Text(s.changePin),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+
+          const SizedBox(height: 12),
+
+          // Thermal Printer Settings (Wi-Fi OR Bluetooth + Print Contrast + Test Print Preview)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    s.printerSettings,
+                    style: Theme.of(context)
+                        .textTheme
+                        .titleMedium
+                        ?.copyWith(fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 10),
+                  Text(s.printerConnectionType),
+                  const SizedBox(height: 6),
+                  SegmentedButton<PrinterConnectionType>(
+                    segments: [
+                      ButtonSegment(
+                        value: PrinterConnectionType.wifi,
+                        label: Text(s.wifiPrinter),
+                        icon: const Icon(Icons.wifi),
+                      ),
+                      ButtonSegment(
+                        value: PrinterConnectionType.bluetooth,
+                        label: Text(s.bluetoothPrinter),
+                        icon: const Icon(Icons.bluetooth),
+                      ),
+                    ],
+                    selected: {_printerType},
+                    onSelectionChanged: (sel) {
+                      setState(() => _printerType = sel.first);
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  if (_printerType == PrinterConnectionType.wifi)
+                    Row(
+                      children: [
+                        Expanded(
+                          flex: 2,
+                          child: TextField(
+                            controller: _ipCtrl,
+                            keyboardType: TextInputType.number,
+                            decoration: InputDecoration(
+                              labelText: s.printerIp,
+                              hintText: '192.168.1.100',
+                              border: const OutlineInputBorder(),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: TextField(
+                            controller: _portCtrl,
+                            keyboardType: TextInputType.number,
+                            decoration: InputDecoration(
+                              labelText: s.printerPort,
+                              hintText: '9100',
+                              border: const OutlineInputBorder(),
+                            ),
+                          ),
+                        ),
+                      ],
+                    )
+                  else
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: const Icon(Icons.bluetooth_connected),
+                          title: Text(
+                            _btName.isNotEmpty
+                                ? _btName
+                                : s.t('ප්‍රින්ටරයක් තෝරා නැත',
+                                    'No Bluetooth printer selected'),
+                          ),
+                          subtitle:
+                              _btAddress.isNotEmpty ? Text(_btAddress) : null,
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: _selectBluetoothPrinter,
+                          icon: const Icon(Icons.bluetooth_searching),
+                          label: Text(s.selectBluetoothPrinter),
+                        ),
+                      ],
+                    ),
+                  const SizedBox(height: 12),
+                  Text(s.paperWidth),
+                  const SizedBox(height: 6),
+                  SegmentedButton<PaperWidth>(
+                    segments: const [
+                      ButtonSegment(
+                        value: PaperWidth.mm58,
+                        label: Text('58mm (384px)'),
+                      ),
+                      ButtonSegment(
+                        value: PaperWidth.mm80,
+                        label: Text('80mm (576px)'),
+                      ),
+                    ],
+                    selected: {_paperWidth},
+                    onSelectionChanged: (sel) {
+                      setState(() => _paperWidth = sel.first);
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text('${s.printContrast}: $_printContrast%'),
+                      Text(
+                        '${s.lightContrast} ↔ ${s.darkContrast}',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
+                  ),
+                  Slider(
+                    value: _printContrast.toDouble(),
+                    min: 0,
+                    max: 100,
+                    divisions: 20,
+                    label: '$_printContrast%',
+                    onChanged: (v) {
+                      setState(() => _printContrast = v.round());
+                    },
+                  ),
+                  const SizedBox(height: 6),
+                  OutlinedButton.icon(
+                    onPressed: _openInteractiveTestPrintPreview,
+                    icon: const Icon(Icons.print_outlined),
+                    label: Text('${s.testPrint} (${s.previewBeforePrint})'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+          const SizedBox(height: 12),
+
+          // Offline JSON Backup & Restore
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    s.backupRestore,
+                    style: Theme.of(context)
+                        .textTheme
+                        .titleMedium
+                        ?.copyWith(fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: FilledButton.tonalIcon(
+                          onPressed: _exportJson,
+                          icon: const Icon(Icons.upload_file),
+                          label: Text(s.exportBackup),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: _importJson,
+                          icon: const Icon(Icons.restore),
+                          label: Text(s.importBackup),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          // Online Backups (Firebase Sync & Google Drive Backup) — Full Access Only
+          if (!isFull)
+            LockedFeatureCard(
+              title: s.onlineBackupsTitle,
+              icon: Icons.cloud_sync_outlined,
+            )
+          else
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(Icons.cloud_sync_outlined),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            s.onlineBackupsTitle,
+                            style: Theme.of(context)
+                                .textTheme
+                                .titleMedium
+                                ?.copyWith(fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                        if (state.isSyncingCloud)
+                          const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                      ],
+                    ),
+                    const Divider(height: 20),
+
+                    // Google Firebase Online Database Sync
+                    Text(
+                      s.firebaseSyncTitle,
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    if (settings.lastFirebaseSyncAt.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text(
+                          '${s.lastSyncedLabel}: ${_formatIsoTimestamp(settings.lastFirebaseSyncAt)}',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(s.firebaseAutoSync),
+                      value: settings.firebaseAutoSyncEnabled,
+                      onChanged: (v) {
+                        state.updateSettings(
+                          settings.copyWith(firebaseAutoSyncEnabled: v),
+                        );
+                      },
+                    ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: FilledButton.tonalIcon(
+                            onPressed:
+                                state.isSyncingCloud ? null : _syncFirebase,
+                            icon: const Icon(Icons.cloud_upload_outlined),
+                            label: Text(s.firebaseSyncNow),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed:
+                                state.isSyncingCloud ? null : _restoreFirebase,
+                            icon: const Icon(Icons.cloud_download_outlined),
+                            label: Text(s.firebaseRestore),
+                          ),
+                        ),
+                      ],
+                    ),
+
+                    const Divider(height: 24),
+
+                    // Google Drive Cloud Backup & Restore
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                s.googleDriveTitle,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              if (_googleEmail != null)
+                                Text(
+                                  _googleEmail!,
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                              if (settings.lastGoogleDriveBackupAt.isNotEmpty)
+                                Text(
+                                  '${s.lastBackupLabel}: ${_formatIsoTimestamp(settings.lastGoogleDriveBackupAt)}',
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                            ],
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: state.isSyncingCloud
+                              ? null
+                              : _connectOrDisconnectGoogle,
+                          child: Text(
+                            _googleEmail != null
+                                ? s.googleDriveSignOut
+                                : s.googleDriveSignIn,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: FilledButton.tonalIcon(
+                            onPressed: state.isSyncingCloud
+                                ? null
+                                : _backupToGoogleDrive,
+                            icon: const Icon(Icons.add_to_drive),
+                            label: Text(s.googleDriveBackupNow),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: state.isSyncingCloud
+                                ? null
+                                : _restoreFromGoogleDrive,
+                            icon: const Icon(Icons.restore_page_outlined),
+                            label: Text(s.googleDriveRestore),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
+          const SizedBox(height: 16),
+          Center(
+            child: Text(
+              '${s.appTitle} • v1.1.0',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
+          const SizedBox(height: 24),
+        ],
+      ),
+    );
+  }
+}
+
+class _ImageAssetPickerTile extends StatelessWidget {
+  final String title;
+  final String? imagePath;
+  final String uploadLabel;
+  final String removeLabel;
+  final VoidCallback onPick;
+  final VoidCallback onRemove;
+
+  const _ImageAssetPickerTile({
+    required this.title,
+    required this.imagePath,
+    required this.uploadLabel,
+    required this.removeLabel,
+    required this.onPick,
+    required this.onRemove,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final exists = imagePath != null && File(imagePath!).existsSync();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Container(
+              width: 84,
+              height: 60,
+              decoration: BoxDecoration(
+                color: Colors.grey.shade100,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: Colors.grey.shade300),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: exists
+                  ? Image.file(File(imagePath!), fit: BoxFit.contain)
+                  : const Icon(Icons.image_outlined, color: Colors.grey),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  FilledButton.tonalIcon(
+                    onPressed: onPick,
+                    icon: const Icon(Icons.photo_library_outlined, size: 18),
+                    label: Text(uploadLabel),
+                  ),
+                  if (exists)
+                    TextButton.icon(
+                      onPressed: onRemove,
+                      icon: const Icon(Icons.delete_outline,
+                          color: Colors.red, size: 18),
+                      label: Text(
+                        removeLabel,
+                        style: const TextStyle(color: Colors.red),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}

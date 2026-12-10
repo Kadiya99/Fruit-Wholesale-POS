@@ -1,0 +1,217 @@
+import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_localizations/flutter_localizations.dart' hide GlobalMaterialLocalizations, GlobalCupertinoLocalizations;
+import 'package:provider/provider.dart';
+
+import 'providers/app_state.dart';
+import 'screens/customers_screen.dart';
+import 'screens/dashboard_screen.dart';
+import 'screens/lock_screen.dart';
+import 'screens/phone_signin_screen.dart';
+import 'screens/pos_billing_screen.dart';
+import 'screens/pre_setup_screen.dart';
+import 'screens/reports_screen.dart';
+import 'screens/vendors_screen.dart';
+import 'widgets/shop_logo_avatar.dart';
+
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(
+    ChangeNotifierProvider(
+      create: (_) => AppState()..initialize(),
+      child: const FruitWholesalePosApp(),
+    ),
+  );
+}
+
+class FruitWholesalePosApp extends StatefulWidget {
+  const FruitWholesalePosApp({super.key});
+
+  @override
+  State<FruitWholesalePosApp> createState() => _FruitWholesalePosAppState();
+}
+
+class _FruitWholesalePosAppState extends State<FruitWholesalePosApp>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState lifecycleState) {
+    if (lifecycleState == AppLifecycleState.paused) {
+      final appState = context.read<AppState>();
+      if (appState.isFullAccess &&
+          appState.settings.appLockEnabled &&
+          appState.settings.lockOnBackground) {
+        appState.lockApp();
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = context.watch<AppState>();
+    final langCode = state.settings.language.name;
+
+    final Widget home;
+    if (state.isLoading) {
+      home = const _SplashScreen();
+    } else if (!state.isPhoneSignedIn) {
+      home = const PhoneSignInScreen();
+    } else if (!state.settings.setupCompleted) {
+      home = const PreSetupScreen();
+    } else if (state.isFullAccess && state.isLocked) {
+      home = const LockScreen();
+    } else {
+      home = const _HomeShell();
+    }
+
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      title: state.strings.appTitle,
+      locale: Locale(langCode),
+      supportedLocales: const [
+        Locale('si'),
+        Locale('en'),
+      ],
+      localizationsDelegates: const [
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
+      themeMode: state.settings.darkMode ? ThemeMode.dark : ThemeMode.light,
+      theme: ThemeData(
+        useMaterial3: true,
+        colorSchemeSeed: const Color(0xFF1B7F4B),
+        brightness: Brightness.light,
+        cardTheme: CardThemeData(
+          elevation: 1,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+        ),
+      ),
+      darkTheme: ThemeData(
+        useMaterial3: true,
+        colorSchemeSeed: const Color(0xFF1B7F4B),
+        brightness: Brightness.dark,
+        cardTheme: CardThemeData(
+          elevation: 1,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+        ),
+      ),
+      home: home,
+    );
+  }
+}
+
+class _SplashScreen extends StatelessWidget {
+  const _SplashScreen();
+
+  @override
+  Widget build(BuildContext context) {
+    final state = context.watch<AppState>();
+    return Scaffold(
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ShopLogoAvatar(
+              logoPath: state.settings.companyLogoPath,
+              size: 96,
+            ),
+            const SizedBox(height: 16),
+            Text(
+              state.settings.activeShopName(state.settings.language),
+              style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+            ),
+            const SizedBox(height: 8),
+            Text(state.strings.appTitle),
+            const SizedBox(height: 24),
+            const CircularProgressIndicator(),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _HomeShell extends StatefulWidget {
+  const _HomeShell();
+
+  @override
+  State<_HomeShell> createState() => _HomeShellState();
+}
+
+class _HomeShellState extends State<_HomeShell> {
+  int _currentIndex = 0;
+
+  void _setTab(int index) {
+    setState(() => _currentIndex = index);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = context.watch<AppState>();
+    final s = state.strings;
+    final isFree = state.isFreeTier;
+    final pages = [
+      DashboardScreen(onNavigateTab: _setTab),
+      const PosBillingScreen(),
+      const VendorsScreen(),
+      const CustomersScreen(),
+      const ReportsScreen(),
+    ];
+
+    return Scaffold(
+      body: IndexedStack(
+        index: _currentIndex,
+        children: pages,
+      ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _currentIndex,
+        onDestinationSelected: _setTab,
+        destinations: [
+          NavigationDestination(
+            icon: const Icon(Icons.dashboard_outlined),
+            selectedIcon: const Icon(Icons.dashboard),
+            label: s.navDashboard,
+          ),
+          NavigationDestination(
+            icon: const Icon(Icons.point_of_sale_outlined),
+            selectedIcon: const Icon(Icons.point_of_sale),
+            label: s.navPos,
+          ),
+          NavigationDestination(
+            icon: const Icon(Icons.local_shipping_outlined),
+            selectedIcon: const Icon(Icons.local_shipping),
+            label: s.navVendors,
+          ),
+          NavigationDestination(
+            icon: const Icon(Icons.people_outline),
+            selectedIcon: const Icon(Icons.people),
+            label: s.navCustomers,
+          ),
+          NavigationDestination(
+            icon: Icon(isFree ? Icons.lock_outline : Icons.analytics_outlined),
+            selectedIcon: Icon(isFree ? Icons.lock : Icons.analytics),
+            label: s.navReports,
+          ),
+        ],
+      ),
+    );
+  }
+}

@@ -1,0 +1,296 @@
+import '../l10n/app_strings.dart';
+
+enum PaperWidth {
+  mm58(58, 384),
+  mm80(80, 576);
+
+  final int mm;
+  final int pixelWidth;
+  const PaperWidth(this.mm, this.pixelWidth);
+
+  static PaperWidth fromMm(int mm) {
+    return mm == 58 ? PaperWidth.mm58 : PaperWidth.mm80;
+  }
+}
+
+enum PrinterConnectionType {
+  wifi('wifi'),
+  bluetooth('bluetooth');
+
+  final String dbValue;
+  const PrinterConnectionType(this.dbValue);
+
+  static PrinterConnectionType fromDb(String? value) {
+    return value == 'bluetooth'
+        ? PrinterConnectionType.bluetooth
+        : PrinterConnectionType.wifi;
+  }
+}
+
+class ShopSettings {
+  final String shopNameSi;
+  final String shopNameEn;
+  final String address;
+  final List<String> phones;
+  final double commissionPercent;
+  final String? companyLogoPath;
+  final String? thermalHeaderPath;
+  final int thermalLogoScale; // 50, 75, or 100
+  final bool showShopDetailsOnBill;
+  final String receiptFooterSi;
+  final String receiptFooterEn;
+  final double footerFontSize; // 12.0 .. 30.0
+  final bool footerBold;
+  final bool footerItalic;
+  final bool footerUnderline;
+  final PrinterConnectionType printerType;
+  final String printerIp;
+  final int printerPort;
+  final String bluetoothPrinterName;
+  final String bluetoothPrinterAddress;
+  final PaperWidth paperWidth;
+  final int printContrast; // 0 .. 100 (55 = normal)
+  final AppLanguage language;
+  final bool appLockEnabled;
+  final String appLockPin;
+  final bool lockOnBackground;
+  final bool darkMode;
+  final int autoRefreshSeconds; // 0 = Off, 15, 30, 60, 300
+  final bool setupCompleted;
+  final String signedInPhone;
+  final bool phoneSignInCompleted;
+  final String licenseKey;
+  final bool firebaseAutoSyncEnabled;
+  final String lastFirebaseSyncAt;
+  final String lastGoogleDriveBackupAt;
+
+  const ShopSettings({
+    this.shopNameSi = 'ලංකා පළතුරු හෝල්සේල්',
+    this.shopNameEn = 'Lanka Fruit Wholesale',
+    this.address = 'Dambulla Dedicated Economic Centre',
+    this.phones = const ['077 123 4567'],
+    this.commissionPercent = 10.0,
+    this.companyLogoPath,
+    this.thermalHeaderPath,
+    this.thermalLogoScale = 100,
+    this.showShopDetailsOnBill = true,
+    this.receiptFooterSi = 'ස්තූතියි! නැවත එන්න.',
+    this.receiptFooterEn = 'Thank you! Come again.',
+    this.footerFontSize = 20.0,
+    this.footerBold = true,
+    this.footerItalic = false,
+    this.footerUnderline = false,
+    this.printerType = PrinterConnectionType.wifi,
+    this.printerIp = '192.168.1.100',
+    this.printerPort = 9100,
+    this.bluetoothPrinterName = '',
+    this.bluetoothPrinterAddress = '',
+    this.paperWidth = PaperWidth.mm80,
+    this.printContrast = 55,
+    this.language = AppLanguage.si,
+    this.appLockEnabled = false,
+    this.appLockPin = '',
+    this.lockOnBackground = true,
+    this.darkMode = false,
+    this.autoRefreshSeconds = 0,
+    this.setupCompleted = true,
+    this.signedInPhone = '',
+    this.phoneSignInCompleted = false,
+    this.licenseKey = '',
+    this.firebaseAutoSyncEnabled = false,
+    this.lastFirebaseSyncAt = '',
+    this.lastGoogleDriveBackupAt = '',
+  });
+
+  String activeShopName(AppLanguage lang) =>
+      lang == AppLanguage.si && shopNameSi.trim().isNotEmpty
+          ? shopNameSi
+          : shopNameEn;
+
+  String activeFooter(AppLanguage lang) =>
+      lang == AppLanguage.si ? receiptFooterSi : receiptFooterEn;
+
+  String get formattedPhones =>
+      phones.where((p) => p.trim().isNotEmpty).join(' / ');
+
+  String get phone => formattedPhones;
+
+  ShopSettings copyWith({
+    String? shopNameSi,
+    String? shopNameEn,
+    String? address,
+    List<String>? phones,
+    double? commissionPercent,
+    String? companyLogoPath,
+    bool clearCompanyLogo = false,
+    String? thermalHeaderPath,
+    bool clearThermalHeader = false,
+    int? thermalLogoScale,
+    bool? showShopDetailsOnBill,
+    String? receiptFooterSi,
+    String? receiptFooterEn,
+    double? footerFontSize,
+    bool? footerBold,
+    bool? footerItalic,
+    bool? footerUnderline,
+    PrinterConnectionType? printerType,
+    String? printerIp,
+    int? printerPort,
+    String? bluetoothPrinterName,
+    String? bluetoothPrinterAddress,
+    PaperWidth? paperWidth,
+    int? printContrast,
+    AppLanguage? language,
+    bool? appLockEnabled,
+    String? appLockPin,
+    bool? lockOnBackground,
+    bool? darkMode,
+    int? autoRefreshSeconds,
+    bool? setupCompleted,
+    String? signedInPhone,
+    bool? phoneSignInCompleted,
+    String? licenseKey,
+    bool? firebaseAutoSyncEnabled,
+    String? lastFirebaseSyncAt,
+    String? lastGoogleDriveBackupAt,
+  }) {
+    return ShopSettings(
+      shopNameSi: shopNameSi ?? this.shopNameSi,
+      shopNameEn: shopNameEn ?? this.shopNameEn,
+      address: address ?? this.address,
+      phones: phones ?? this.phones,
+      commissionPercent: commissionPercent ?? this.commissionPercent,
+      companyLogoPath:
+          clearCompanyLogo ? null : (companyLogoPath ?? this.companyLogoPath),
+      thermalHeaderPath: clearThermalHeader
+          ? null
+          : (thermalHeaderPath ?? this.thermalHeaderPath),
+      thermalLogoScale: thermalLogoScale ?? this.thermalLogoScale,
+      showShopDetailsOnBill:
+          showShopDetailsOnBill ?? this.showShopDetailsOnBill,
+      receiptFooterSi: receiptFooterSi ?? this.receiptFooterSi,
+      receiptFooterEn: receiptFooterEn ?? this.receiptFooterEn,
+      footerFontSize: footerFontSize ?? this.footerFontSize,
+      footerBold: footerBold ?? this.footerBold,
+      footerItalic: footerItalic ?? this.footerItalic,
+      footerUnderline: footerUnderline ?? this.footerUnderline,
+      printerType: printerType ?? this.printerType,
+      printerIp: printerIp ?? this.printerIp,
+      printerPort: printerPort ?? this.printerPort,
+      bluetoothPrinterName:
+          bluetoothPrinterName ?? this.bluetoothPrinterName,
+      bluetoothPrinterAddress:
+          bluetoothPrinterAddress ?? this.bluetoothPrinterAddress,
+      paperWidth: paperWidth ?? this.paperWidth,
+      printContrast: printContrast ?? this.printContrast,
+      language: language ?? this.language,
+      appLockEnabled: appLockEnabled ?? this.appLockEnabled,
+      appLockPin: appLockPin ?? this.appLockPin,
+      lockOnBackground: lockOnBackground ?? this.lockOnBackground,
+      darkMode: darkMode ?? this.darkMode,
+      autoRefreshSeconds: autoRefreshSeconds ?? this.autoRefreshSeconds,
+      setupCompleted: setupCompleted ?? this.setupCompleted,
+      signedInPhone: signedInPhone ?? this.signedInPhone,
+      phoneSignInCompleted: phoneSignInCompleted ?? this.phoneSignInCompleted,
+      licenseKey: licenseKey ?? this.licenseKey,
+      firebaseAutoSyncEnabled:
+          firebaseAutoSyncEnabled ?? this.firebaseAutoSyncEnabled,
+      lastFirebaseSyncAt: lastFirebaseSyncAt ?? this.lastFirebaseSyncAt,
+      lastGoogleDriveBackupAt:
+          lastGoogleDriveBackupAt ?? this.lastGoogleDriveBackupAt,
+    );
+  }
+
+  Map<String, dynamic> toBackupMap() {
+    return {
+      'shop_name_si': shopNameSi,
+      'shop_name_en': shopNameEn,
+      'address': address,
+      'phones': phones,
+      'commission_percent': commissionPercent,
+      'thermal_logo_scale': thermalLogoScale,
+      'show_shop_details_on_bill': showShopDetailsOnBill,
+      'receipt_footer_si': receiptFooterSi,
+      'receipt_footer_en': receiptFooterEn,
+      'footer_font_size': footerFontSize,
+      'footer_bold': footerBold,
+      'footer_italic': footerItalic,
+      'footer_underline': footerUnderline,
+      'printer_type': printerType.dbValue,
+      'printer_ip': printerIp,
+      'printer_port': printerPort,
+      'bluetooth_printer_name': bluetoothPrinterName,
+      'bluetooth_printer_address': bluetoothPrinterAddress,
+      'paper_width_mm': paperWidth.mm,
+      'print_contrast': printContrast,
+      'language': language == AppLanguage.en ? 'en' : 'si',
+      'app_lock_enabled': appLockEnabled,
+      'app_lock_pin': appLockPin,
+      'lock_on_background': lockOnBackground,
+      'dark_mode': darkMode,
+      'auto_refresh_seconds': autoRefreshSeconds,
+      'setup_completed': setupCompleted,
+      'firebase_auto_sync_enabled': firebaseAutoSyncEnabled,
+    };
+  }
+
+  factory ShopSettings.fromBackupMap(
+    Map<String, dynamic> map, {
+    String? companyLogoPath,
+    String? thermalHeaderPath,
+  }) {
+    final rawPhones = map['phones'];
+    final phones = rawPhones is List
+        ? rawPhones.map((e) => '$e'.trim()).where((e) => e.isNotEmpty).toList()
+        : <String>[];
+    final rawScale = (map['thermal_logo_scale'] as num?)?.toInt() ?? 100;
+    final logoScale =
+        (rawScale == 50 || rawScale == 75 || rawScale == 100) ? rawScale : 100;
+
+    return ShopSettings(
+      shopNameSi: (map['shop_name_si'] as String?) ?? 'ලංකා පළතුරු හෝල්සේල්',
+      shopNameEn: (map['shop_name_en'] as String?) ?? 'Lanka Fruit Wholesale',
+      address: (map['address'] as String?) ?? '',
+      phones: phones.isNotEmpty ? phones : const ['077 123 4567'],
+      commissionPercent:
+          (map['commission_percent'] as num?)?.toDouble() ?? 10.0,
+      companyLogoPath: companyLogoPath,
+      thermalHeaderPath: thermalHeaderPath,
+      thermalLogoScale: logoScale,
+      showShopDetailsOnBill:
+          (map['show_shop_details_on_bill'] as bool?) ?? true,
+      receiptFooterSi:
+          (map['receipt_footer_si'] as String?) ?? 'ස්තූතියි! නැවත එන්න.',
+      receiptFooterEn:
+          (map['receipt_footer_en'] as String?) ?? 'Thank you! Come again.',
+      footerFontSize:
+          ((map['footer_font_size'] as num?)?.toDouble() ?? 20.0)
+              .clamp(12.0, 30.0),
+      footerBold: (map['footer_bold'] as bool?) ?? true,
+      footerItalic: (map['footer_italic'] as bool?) ?? false,
+      footerUnderline: (map['footer_underline'] as bool?) ?? false,
+      printerType: PrinterConnectionType.fromDb(map['printer_type'] as String?),
+      printerIp: (map['printer_ip'] as String?) ?? '192.168.1.100',
+      printerPort: (map['printer_port'] as num?)?.toInt() ?? 9100,
+      bluetoothPrinterName: (map['bluetooth_printer_name'] as String?) ?? '',
+      bluetoothPrinterAddress:
+          (map['bluetooth_printer_address'] as String?) ?? '',
+      paperWidth:
+          PaperWidth.fromMm((map['paper_width_mm'] as num?)?.toInt() ?? 80),
+      printContrast:
+          ((map['print_contrast'] as num?)?.toInt() ?? 55).clamp(0, 100),
+      language: (map['language'] as String?) == 'en'
+          ? AppLanguage.en
+          : AppLanguage.si,
+      appLockEnabled: (map['app_lock_enabled'] as bool?) ?? false,
+      appLockPin: (map['app_lock_pin'] as String?) ?? '',
+      lockOnBackground: (map['lock_on_background'] as bool?) ?? true,
+      darkMode: (map['dark_mode'] as bool?) ?? false,
+      autoRefreshSeconds:
+          (map['auto_refresh_seconds'] as num?)?.toInt() ?? 0,
+      setupCompleted: (map['setup_completed'] as bool?) ?? true,
+      firebaseAutoSyncEnabled:
+          (map['firebase_auto_sync_enabled'] as bool?) ?? false,
+    );
+  }
+}

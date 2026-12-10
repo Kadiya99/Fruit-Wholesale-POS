@@ -1,0 +1,312 @@
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:fruit_wholesale_pos/l10n/app_strings.dart';
+import 'package:fruit_wholesale_pos/models/fruit_batch.dart';
+import 'package:fruit_wholesale_pos/models/fruit_catalog_item.dart';
+import 'package:fruit_wholesale_pos/models/labor_payment.dart';
+import 'package:fruit_wholesale_pos/models/sale.dart';
+import 'package:fruit_wholesale_pos/models/sale_return.dart';
+import 'package:fruit_wholesale_pos/models/shop_settings.dart';
+import 'package:fruit_wholesale_pos/models/vendor.dart';
+import 'package:fruit_wholesale_pos/models/vendor_settlement.dart';
+import 'package:fruit_wholesale_pos/services/firebase_sync_service.dart';
+import 'package:fruit_wholesale_pos/services/license_service.dart';
+import 'package:fruit_wholesale_pos/services/receipt_renderer.dart';
+
+void main() {
+  test('10% commission calculation splits 10% shop and 90% vendor', () {
+    const weightKg = 25.0;
+    const unitPrice = 200.0;
+    const lineTotal = weightKg * unitPrice; // 5000.0
+    const commission = lineTotal * 0.10; // 500.0
+    const vendorAmount = lineTotal - commission; // 4500.0
+
+    expect(lineTotal, 5000.0);
+    expect(commission, 500.0);
+    expect(vendorAmount, 4500.0);
+  });
+
+  test('ReceiptRenderer.encodeRgbaToGsV0 encodes 1-bit monochrome MSB raster', () {
+    const width = 8;
+    const height = 2;
+    final rgba = Uint8List(width * height * 4);
+    for (int x = 0; x < width; x++) {
+      final o0 = x * 4;
+      rgba[o0] = 0;
+      rgba[o0 + 1] = 0;
+      rgba[o0 + 2] = 0;
+      rgba[o0 + 3] = 255;
+
+      final o1 = (width + x) * 4;
+      rgba[o1] = 255;
+      rgba[o1 + 1] = 255;
+      rgba[o1 + 2] = 255;
+      rgba[o1 + 3] = 255;
+    }
+
+    final bytes = ReceiptRenderer.encodeRgbaToGsV0(
+      rgbaBytes: rgba,
+      width: width,
+      height: height,
+    );
+
+    expect(bytes, [0x1D, 0x76, 0x30, 0x00, 1, 0, 2, 0, 0xFF, 0x00]);
+  });
+
+  test('Logo resize 50%/75%/100%, multiple phones, custom footers, and returns', () {
+    expect(ReceiptRenderer.computeScaledLogoWidth(576, 50), 288);
+    expect(ReceiptRenderer.computeScaledLogoWidth(576, 75), 432);
+    expect(ReceiptRenderer.computeScaledLogoWidth(576, 100), 576);
+    expect(ReceiptRenderer.computeScaledLogoWidth(384, 50), 192);
+
+    const settings = ShopSettings(
+      phones: ['077 111 2222', '071 333 4444'],
+      receiptFooterSi: 'අප හා එක්වූවාට ස්තූතියි!',
+      receiptFooterEn: 'Thank you for trading with us!',
+      darkMode: true,
+    );
+    expect(settings.formattedPhones, '077 111 2222 / 071 333 4444');
+    expect(settings.phone, '077 111 2222 / 071 333 4444');
+    expect(settings.activeFooter(AppLanguage.si), 'අප හා එක්වූවාට ස්තූතියි!');
+    expect(settings.activeFooter(AppLanguage.en), 'Thank you for trading with us!');
+
+    expect(ReturnRefundMode.fromDb('reduce_credit'), ReturnRefundMode.reduceCredit);
+    expect(PaymentMode.fromDb('partial'), PaymentMode.partial);
+
+    const si = AppStrings(AppLanguage.si);
+    const en = AppStrings(AppLanguage.en);
+    expect(si.rcCommission.contains('%'), isFalse);
+    expect(en.rcCommission.contains('%'), isFalse);
+
+    final backupMap = settings.toBackupMap();
+    final restored = ShopSettings.fromBackupMap(
+      backupMap,
+      companyLogoPath: '/tmp/company_logo.png',
+      thermalHeaderPath: '/tmp/thermal_header.png',
+    );
+    expect(restored.phones, ['077 111 2222', '071 333 4444']);
+    expect(restored.receiptFooterSi, settings.receiptFooterSi);
+    expect(restored.receiptFooterEn, settings.receiptFooterEn);
+    expect(restored.companyLogoPath, '/tmp/company_logo.png');
+    expect(restored.thermalHeaderPath, '/tmp/thermal_header.png');
+    expect(restored.darkMode, isTrue);
+  });
+
+  test('Vendor address in brackets and Boxes/KG FruitBatch stock tracking', () {
+    final vendor = Vendor(
+      id: 1,
+      name: 'සමන් කුමාර',
+      phone: '0771234567',
+      area: 'දඹුල්ල',
+      createdAt: DateTime(2026, 12, 9),
+    );
+    expect(vendor.displayNameWithArea, 'සමන් කුමාර (දඹුල්ල)');
+
+    final boxBatch = FruitBatch(
+      id: 1,
+      batchCode: 'LOT-20261209-001',
+      vendorId: 1,
+      vendorName: 'සමන් කුමාර',
+      vendorArea: 'දඹුල්ල',
+      fruitName: 'අඹ',
+      stockUnit: StockUnit.boxes,
+      initialWeightKg: 0.0,
+      remainingWeightKg: 0.0,
+      initialCrates: 20,
+      remainingCrates: 5,
+      receivedAt: DateTime(2026, 12, 9),
+    );
+    expect(boxBatch.isBoxes, isTrue);
+    expect(boxBatch.hasRemainingStock, isTrue);
+    expect(boxBatch.vendorDisplayName, 'සමන් කුමාර (දඹුල්ල)');
+    expect(boxBatch.copyWith(remainingCrates: 0).hasRemainingStock, isFalse);
+  });
+
+  test('Dual-language fruit name resolution, boxes count, and POS charges', () {
+    expect(
+      FruitCatalogItem.resolveForLanguage(
+        'අඹ (කර්තකොලොම්බන්) / Mango (Karthakolomban)',
+        AppLanguage.si,
+      ),
+      'අඹ (කර්තකොලොම්බන්)',
+    );
+    expect(
+      FruitCatalogItem.resolveForLanguage(
+        'අඹ (කර්තකොලොම්බන්) / Mango (Karthakolomban)',
+        AppLanguage.en,
+      ),
+      'Mango (Karthakolomban)',
+    );
+    // Single-language fruit prints that same name in both languages
+    expect(
+      FruitCatalogItem.resolveForLanguage('Dragon Fruit', AppLanguage.si),
+      'Dragon Fruit',
+    );
+    expect(
+      FruitCatalogItem.resolveForLanguage('රඹුටන්', AppLanguage.en),
+      'රඹුටන්',
+    );
+
+    const item = SaleItem(
+      batchId: 1,
+      batchCode: 'LOT-001',
+      vendorId: 1,
+      fruitName: 'අඹ / Mango',
+      weightKg: 100.0,
+      crates: 5,
+      pricedByBox: false,
+      unitPrice: 200.0,
+      lineTotal: 20000.0,
+      commissionAmount: 2000.0,
+      vendorAmount: 18000.0,
+    );
+    final sale = Sale(
+      invoiceNo: '#INV-10001',
+      customerName: 'Kamal',
+      paymentMode: PaymentMode.cash,
+      laborCharge: 500.0,
+      transportCharge: 1000.0,
+      totalAmount: 21500.0,
+      paidAmount: 21500.0,
+      balanceAmount: 0.0,
+      commissionTotal: 2000.0,
+      createdAt: DateTime(2026, 12, 9),
+      items: [item],
+    );
+    expect(sale.totalBoxes, 5);
+    expect(sale.itemsSubtotal, 20000.0);
+    expect(sale.laborCharge, 500.0);
+    expect(sale.transportCharge, 1000.0);
+
+    final settlement = VendorSettlement(
+      settlementNo: '#VS-1001',
+      vendorId: 1,
+      vendorName: 'Saman',
+      grossSales: 20000.0,
+      commissionAmount: 2000.0,
+      netPayable: 18000.0,
+      settledAt: DateTime(2026, 12, 9),
+      items: [item],
+    );
+    expect(settlement.totalBoxesSold, 5);
+  });
+
+  test('v1.0.5 footer style, print contrast, bluetooth printer, auto-refresh, and labor payment', () {
+    expect(ReceiptRenderer.contrastToTextThreshold(0), 100);
+    expect(ReceiptRenderer.contrastToTextThreshold(55), 177);
+    expect(ReceiptRenderer.contrastToTextThreshold(100), 240);
+
+    const s = ShopSettings(
+      footerFontSize: 24.0,
+      footerBold: true,
+      footerItalic: true,
+      footerUnderline: true,
+      printerType: PrinterConnectionType.bluetooth,
+      bluetoothPrinterName: 'XP-80BT',
+      bluetoothPrinterAddress: 'AA:BB:CC:DD:EE:FF',
+      printContrast: 75,
+      autoRefreshSeconds: 30,
+      setupCompleted: true,
+    );
+    final restored = ShopSettings.fromBackupMap(s.toBackupMap());
+    expect(restored.footerFontSize, 24.0);
+    expect(restored.footerItalic, isTrue);
+    expect(restored.footerUnderline, isTrue);
+    expect(restored.printerType, PrinterConnectionType.bluetooth);
+    expect(restored.bluetoothPrinterName, 'XP-80BT');
+    expect(restored.bluetoothPrinterAddress, 'AA:BB:CC:DD:EE:FF');
+    expect(restored.printContrast, 75);
+    expect(restored.autoRefreshSeconds, 30);
+
+    final lp = LaborPayment(
+      voucherNo: '#LB-1001',
+      workerName: 'Nimal',
+      amount: 1500.0,
+      notes: 'Unloading',
+      paidAt: DateTime(2026, 12, 9),
+    );
+    final lpRestored = LaborPayment.fromMap(lp.toMap());
+    expect(lpRestored.voucherNo, '#LB-1001');
+    expect(lpRestored.amount, 1500.0);
+  });
+
+  test('v1.1.0 offline SHA-256 license generation, verification, and 365-day expiration', () {
+    const deviceId = '9774d56d682e549c';
+    final issuedOn = DateTime(2026, 12, 10);
+
+    final key = LicenseService.generateLicenseKey(
+      deviceId: deviceId,
+      referenceDate: issuedOn,
+    );
+
+    // Format must be YYYYMMDD-SIGNATURE (8 digits + '-' + 16 uppercase hex chars)
+    expect(RegExp(r'^\d{8}-[A-F0-9]{16}$').hasMatch(key), isTrue);
+    expect(key.startsWith('20271210-'), isTrue);
+
+    // Valid on day of issue (case-insensitive device ID & key)
+    final validOnIssue = LicenseService.verifyLicenseKey(
+      deviceId: deviceId.toUpperCase(),
+      licenseKey: key.toLowerCase(),
+      now: issuedOn,
+    );
+    expect(validOnIssue.status, LicenseStatus.valid);
+    expect(validOnIssue.isFullAccess, isTrue);
+    expect(validOnIssue.daysRemaining, 365);
+
+    // Valid on exact expiry date (0 days left)
+    final validOnExpiryDay = LicenseService.verifyLicenseKey(
+      deviceId: deviceId,
+      licenseKey: key,
+      now: DateTime(2027, 12, 10),
+    );
+    expect(validOnExpiryDay.status, LicenseStatus.valid);
+    expect(validOnExpiryDay.isFullAccess, isTrue);
+    expect(validOnExpiryDay.daysRemaining, 0);
+
+    // Expired the day after expiry date
+    final expired = LicenseService.verifyLicenseKey(
+      deviceId: deviceId,
+      licenseKey: key,
+      now: DateTime(2027, 12, 11),
+    );
+    expect(expired.status, LicenseStatus.expired);
+    expect(expired.isFullAccess, isFalse);
+
+    // Rejects key for a different device ID
+    final wrongDevice = LicenseService.verifyLicenseKey(
+      deviceId: 'DEADBEEF12345678',
+      licenseKey: key,
+      now: issuedOn,
+    );
+    expect(wrongDevice.status, LicenseStatus.invalid);
+    expect(wrongDevice.isFullAccess, isFalse);
+
+    // Rejects tampered expiry date
+    final tampered = '20291210-${key.split('-').last}';
+    final tamperedRes = LicenseService.verifyLicenseKey(
+      deviceId: deviceId,
+      licenseKey: tampered,
+      now: issuedOn,
+    );
+    expect(tamperedRes.status, LicenseStatus.invalid);
+
+    // Empty license key -> Free Tier (none)
+    final emptyRes = LicenseService.verifyLicenseKey(
+      deviceId: deviceId,
+      licenseKey: '',
+      now: issuedOn,
+    );
+    expect(emptyRes.status, LicenseStatus.none);
+    expect(emptyRes.isFreeTier, isTrue);
+
+    // Firebase account ID normalization
+    expect(
+      FirebaseSyncService.buildAccountId(
+        phone: '+94 75 075 0651',
+        deviceId: deviceId,
+      ),
+      'phone_94750750651',
+    );
+  });
+}

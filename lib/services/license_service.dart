@@ -1,0 +1,157 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
+
+enum LicenseStatus {
+  none,
+  valid,
+  expired,
+  invalid,
+}
+
+class LicenseVerificationResult {
+  final LicenseStatus status;
+  final DateTime? expiryDate;
+  final int daysRemaining;
+  final String? normalizedKey;
+
+  const LicenseVerificationResult({
+    required this.status,
+    this.expiryDate,
+    this.daysRemaining = 0,
+    this.normalizedKey,
+  });
+
+  bool get isFullAccess => status == LicenseStatus.valid;
+  bool get isExpired => status == LicenseStatus.expired;
+  bool get isInvalid => status == LicenseStatus.invalid;
+  bool get isFreeTier => !isFullAccess;
+}
+
+/// Offline verifiable licensing engine shared with the companion
+/// POS License (v1.0.0) generator app.
+///
+/// Key format: `YYYYMMDD-SIGNATURE`
+/// where `SIGNATURE` = first 16 uppercase hex characters of
+/// `SHA-256(DeviceID + YYYYMMDD + SecretSalt)`.
+class LicenseService {
+  /// Must stay identical between `POS` and `POS License`.
+  static const String secretSalt = 'FRUIT_WHOLESALE_POS_2026_LK_SALT_94750750651';
+
+  /// SMS number customers send their Device ID to for annual license activation.
+  static const String licenseSmsNumber = '+94750750651';
+
+  /// Annual license validity window in days.
+  static const int licenseValidityDays = 365;
+
+  static String normalizeDeviceId(String raw) => raw.trim().toUpperCase();
+
+  static String formatYyyyMmDd(DateTime date) {
+    final y = date.year.toString().padLeft(4, '0');
+    final m = date.month.toString().padLeft(2, '0');
+    final d = date.day.toString().padLeft(2, '0');
+    return '$y$m$d';
+  }
+
+  static String computeSignature({
+    required String deviceId,
+    required String expiryYyyymmdd,
+  }) {
+    final normalizedId = normalizeDeviceId(deviceId);
+    final payload = '$normalizedId$expiryYyyymmdd$secretSalt';
+    final digest = sha256.convert(utf8.encode(payload)).toString();
+    return digest.substring(0, 16).toUpperCase();
+  }
+
+  static String generateLicenseKey({
+    required String deviceId,
+    DateTime? referenceDate,
+  }) {
+    final base = referenceDate ?? DateTime.now();
+    final expiry = DateTime(base.year, base.month, base.day)
+        .add(const Duration(days: licenseValidityDays));
+    final yyyymmdd = formatYyyyMmDd(expiry);
+    final sig = computeSignature(deviceId: deviceId, expiryYyyymmdd: yyyymmdd);
+    return '$yyyymmdd-$sig';
+  }
+
+  static LicenseVerificationResult verifyLicenseKey({
+    required String deviceId,
+    required String licenseKey,
+    DateTime? now,
+  }) {
+    final trimmed = licenseKey.trim().toUpperCase();
+    if (trimmed.isEmpty) {
+      return const LicenseVerificationResult(status: LicenseStatus.none);
+    }
+
+    final normalizedId = normalizeDeviceId(deviceId);
+    if (normalizedId.isEmpty) {
+      return const LicenseVerificationResult(status: LicenseStatus.invalid);
+    }
+
+    final regex = RegExp(r'^(\d{8})-([A-F0-9]{16})$');
+    final match = regex.firstMatch(trimmed);
+    if (match == null) {
+      return const LicenseVerificationResult(status: LicenseStatus.invalid);
+    }
+
+    final yyyymmdd = match.group(1)!;
+    final providedSig = match.group(2)!;
+
+    final parsedExpiry = _parseStrictYyyyMmDd(yyyymmdd);
+    if (parsedExpiry == null) {
+      return const LicenseVerificationResult(status: LicenseStatus.invalid);
+    }
+
+    final expectedSig = computeSignature(
+      deviceId: normalizedId,
+      expiryYyyymmdd: yyyymmdd,
+    );
+
+    if (!_constantTimeEquals(providedSig, expectedSig)) {
+      return const LicenseVerificationResult(status: LicenseStatus.invalid);
+    }
+
+    final current = now ?? DateTime.now();
+    final today = DateTime(current.year, current.month, current.day);
+    final diffDays = parsedExpiry.difference(today).inDays;
+
+    if (diffDays < 0) {
+      return LicenseVerificationResult(
+        status: LicenseStatus.expired,
+        expiryDate: parsedExpiry,
+        daysRemaining: 0,
+        normalizedKey: trimmed,
+      );
+    }
+
+    return LicenseVerificationResult(
+      status: LicenseStatus.valid,
+      expiryDate: parsedExpiry,
+      daysRemaining: diffDays,
+      normalizedKey: trimmed,
+    );
+  }
+
+  static DateTime? _parseStrictYyyyMmDd(String raw) {
+    if (raw.length != 8) return null;
+    final y = int.tryParse(raw.substring(0, 4));
+    final m = int.tryParse(raw.substring(4, 6));
+    final d = int.tryParse(raw.substring(6, 8));
+    if (y == null || m == null || d == null) return null;
+    if (m < 1 || m > 12 || d < 1 || d > 31) return null;
+    final dt = DateTime(y, m, d);
+    if (dt.year != y || dt.month != m || dt.day != d) return null;
+    return dt;
+  }
+
+  static bool _constantTimeEquals(String a, String b) {
+    if (a.length != b.length) return false;
+    var diff = 0;
+    for (var i = 0; i < a.length; i++) {
+      diff |= a.codeUnitAt(i) ^ b.codeUnitAt(i);
+    }
+    return diff == 0;
+  }
+}

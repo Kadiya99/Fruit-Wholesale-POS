@@ -1,0 +1,640 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
+import '../l10n/app_strings.dart';
+import '../models/customer.dart';
+import '../models/fruit_batch.dart';
+import '../models/fruit_catalog_item.dart';
+import '../models/labor_payment.dart';
+import '../models/sale.dart';
+import '../models/sale_return.dart';
+import '../models/shop_settings.dart';
+import '../models/vendor.dart';
+import '../models/vendor_settlement.dart';
+import '../services/database_service.dart';
+import '../services/device_id_service.dart';
+import '../services/firebase_sync_service.dart';
+import '../services/google_drive_backup_service.dart';
+import '../services/license_service.dart';
+import '../services/settings_service.dart';
+
+class AppState extends ChangeNotifier {
+  final DatabaseService _db = DatabaseService.instance;
+  final SettingsService _settingsService = SettingsService();
+  final DeviceIdService _deviceIdService = DeviceIdService();
+  late final FirebaseSyncService _firebaseSyncService =
+      FirebaseSyncService(_db, _settingsService);
+  late final GoogleDriveBackupService _googleDriveService =
+      GoogleDriveBackupService(_db, _settingsService);
+  Timer? _autoRefreshTimer;
+
+  bool _isLoading = true;
+  bool _isLocked = false;
+  bool _isSyncingCloud = false;
+  String _deviceId = '';
+  LicenseVerificationResult _licenseResult =
+      const LicenseVerificationResult(status: LicenseStatus.none);
+  ShopSettings _settings = const ShopSettings();
+  List<FruitCatalogItem> _fruits = [];
+  List<Vendor> _vendors = [];
+  List<FruitBatch> _allBatches = [];
+  List<Customer> _customers = [];
+  List<Sale> _recentSales = [];
+  List<SaleReturn> _recentReturns = [];
+  List<LaborPayment> _recentLaborPayments = [];
+  List<VendorUnsettledSummary> _vendorSummaries = [];
+  DailyReportSummary? _todaySummary;
+  double _totalCustomerOutstanding = 0.0;
+
+  bool get isLoading => _isLoading;
+  bool get isLocked => _isLocked;
+  bool get isSyncingCloud => _isSyncingCloud;
+  String get deviceId => _deviceId;
+  LicenseVerificationResult get licenseResult => _licenseResult;
+  bool get isFullAccess => _licenseResult.isFullAccess;
+  bool get isFreeTier => !_licenseResult.isFullAccess;
+  bool get isPhoneSignedIn =>
+      _settings.phoneSignInCompleted &&
+      _settings.signedInPhone.trim().isNotEmpty;
+  GoogleDriveBackupService get googleDriveService => _googleDriveService;
+  ShopSettings get settings => _settings;
+  AppStrings get strings => AppStrings(_settings.language);
+  List<FruitCatalogItem> get fruits => _fruits;
+  List<Vendor> get vendors => _vendors;
+  List<FruitBatch> get allBatches => _allBatches;
+  List<FruitBatch> get availableBatches =>
+      _allBatches.where((b) => b.hasRemainingStock).toList();
+  List<Customer> get customers => _customers;
+  List<Sale> get recentSales => _recentSales;
+  List<SaleReturn> get recentReturns => _recentReturns;
+  List<LaborPayment> get recentLaborPayments => _recentLaborPayments;
+  List<VendorUnsettledSummary> get vendorSummaries => _vendorSummaries;
+  DailyReportSummary? get todaySummary => _todaySummary;
+  double get totalCustomerOutstanding => _totalCustomerOutstanding;
+
+  Future<void> initialize() async {
+    _isLoading = true;
+    notifyListeners();
+    _deviceId = await _deviceIdService.getDeviceId();
+    _settings = await _settingsService.loadSettings();
+    _recomputeLicense();
+    _isLocked = isFullAccess &&
+        _settings.appLockEnabled &&
+        _settings.appLockPin.trim().isNotEmpty;
+    await refreshAll();
+    _configureAutoRefreshTimer();
+    unawaited(FirebaseSyncService.ensureInitialized());
+    _isLoading = false;
+    notifyListeners();
+  }
+
+  void _recomputeLicense() {
+    _licenseResult = LicenseService.verifyLicenseKey(
+      deviceId: _deviceId,
+      licenseKey: _settings.licenseKey,
+    );
+  }
+
+  void _configureAutoRefreshTimer() {
+    _autoRefreshTimer?.cancel();
+    _autoRefreshTimer = null;
+    if (!isFullAccess) return;
+    final seconds = _settings.autoRefreshSeconds;
+    if (seconds > 0) {
+      _autoRefreshTimer = Timer.periodic(
+        Duration(seconds: seconds),
+        (_) => refreshAll(),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _autoRefreshTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> refreshAll() async {
+    _fruits = await _db.getFruitCatalog();
+    _vendors = await _db.getVendors();
+    _allBatches = await _db.getBatches();
+    _customers = await _db.getCustomers();
+    _recentSales = await _db.getSales(limit: 50);
+    _recentReturns = await _db.getSaleReturns(limit: 50);
+    _recentLaborPayments = await _db.getLaborPayments(limit: 50);
+    _vendorSummaries = await _db.getVendorUnsettledSummaries();
+    _todaySummary = await _db.getDailySummary(DateTime.now());
+    _totalCustomerOutstanding = await _db.getTotalCustomerOutstanding();
+    notifyListeners();
+  }
+
+  Future<void> reloadSettingsAndData() async {
+    _settings = await _settingsService.loadSettings();
+    _recomputeLicense();
+    _configureAutoRefreshTimer();
+    await refreshAll();
+  }
+
+  // -------------------- PHONE SIGN-IN & LICENSING --------------------
+
+  Future<LicenseVerificationResult> completePhoneSignIn({
+    required String phone,
+    String licenseKey = '',
+  }) async {
+    final trimmedPhone = phone.trim();
+    final trimmedKey = licenseKey.trim();
+
+    if (trimmedKey.isNotEmpty) {
+      final result = LicenseService.verifyLicenseKey(
+        deviceId: _deviceId,
+        licenseKey: trimmedKey,
+      );
+      if (!result.isFullAccess) {
+        return result;
+      }
+      final updatedPhones = _mergeSignInPhone(_settings.phones, trimmedPhone);
+      _settings = _settings.copyWith(
+        signedInPhone: trimmedPhone,
+        phoneSignInCompleted: true,
+        licenseKey: result.normalizedKey ?? trimmedKey.toUpperCase(),
+        phones: updatedPhones,
+      );
+      _recomputeLicense();
+      await _settingsService.saveSettings(_settings);
+      _configureAutoRefreshTimer();
+      notifyListeners();
+      return _licenseResult;
+    }
+
+    // License key left empty -> Free Tier mode
+    final updatedPhones = _mergeSignInPhone(_settings.phones, trimmedPhone);
+    _settings = _settings.copyWith(
+      signedInPhone: trimmedPhone,
+      phoneSignInCompleted: true,
+      licenseKey: '',
+      phones: updatedPhones.isNotEmpty ? [updatedPhones.first] : const [],
+      autoRefreshSeconds: 0,
+      appLockEnabled: false,
+    );
+    _isLocked = false;
+    _recomputeLicense();
+    await _settingsService.saveSettings(_settings);
+    _configureAutoRefreshTimer();
+    notifyListeners();
+    return _licenseResult;
+  }
+
+  Future<LicenseVerificationResult> activateLicenseKey(String licenseKey) async {
+    final result = LicenseService.verifyLicenseKey(
+      deviceId: _deviceId,
+      licenseKey: licenseKey,
+    );
+    if (!result.isFullAccess) {
+      return result;
+    }
+    _settings = _settings.copyWith(
+      licenseKey: result.normalizedKey ?? licenseKey.trim().toUpperCase(),
+    );
+    _recomputeLicense();
+    await _settingsService.saveSettings(_settings);
+    _configureAutoRefreshTimer();
+    notifyListeners();
+    return _licenseResult;
+  }
+
+  Future<bool> openLicenseRequestSms() {
+    final body =
+        'Fruit Wholesale POS License Request\nDevice ID: $_deviceId${_settings.signedInPhone.isNotEmpty ? '\nPhone: ${_settings.signedInPhone}' : ''}';
+    return _deviceIdService.openSms(
+      phone: LicenseService.licenseSmsNumber,
+      body: body,
+    );
+  }
+
+  List<String> _mergeSignInPhone(List<String> current, String phone) {
+    if (phone.isEmpty) return current;
+    if (current.isEmpty ||
+        (current.length == 1 && current.first == '077 123 4567')) {
+      return [phone];
+    }
+    return current;
+  }
+
+  // -------------------- CLOUD SYNC & BACKUP (FULL ACCESS ONLY) --------------------
+
+  Future<DateTime> syncToFirebaseNow() async {
+    if (!isFullAccess) {
+      throw StateError('Firebase cloud sync requires Full Access.');
+    }
+    _isSyncingCloud = true;
+    notifyListeners();
+    try {
+      final syncedAt = await _firebaseSyncService.syncToFirebase(
+        phone: _settings.signedInPhone,
+        deviceId: _deviceId,
+      );
+      _settings = _settings.copyWith(
+        lastFirebaseSyncAt: syncedAt.toIso8601String(),
+      );
+      await _settingsService.saveSettings(_settings);
+      return syncedAt;
+    } finally {
+      _isSyncingCloud = false;
+      notifyListeners();
+    }
+  }
+
+  Future<DateTime?> restoreFromFirebaseNow() async {
+    if (!isFullAccess) {
+      throw StateError('Firebase cloud restore requires Full Access.');
+    }
+    _isSyncingCloud = true;
+    notifyListeners();
+    try {
+      final restoredAt = await _firebaseSyncService.restoreFromFirebase(
+        phone: _settings.signedInPhone,
+        deviceId: _deviceId,
+      );
+      await reloadSettingsAndData();
+      return restoredAt;
+    } finally {
+      _isSyncingCloud = false;
+      notifyListeners();
+    }
+  }
+
+  Future<DriveBackupFile> backupToGoogleDriveNow() async {
+    if (!isFullAccess) {
+      throw StateError('Google Drive cloud backup requires Full Access.');
+    }
+    _isSyncingCloud = true;
+    notifyListeners();
+    try {
+      final file = await _googleDriveService.uploadBackup();
+      _settings = _settings.copyWith(
+        lastGoogleDriveBackupAt:
+            (file.modifiedTime ?? DateTime.now()).toIso8601String(),
+      );
+      await _settingsService.saveSettings(_settings);
+      return file;
+    } finally {
+      _isSyncingCloud = false;
+      notifyListeners();
+    }
+  }
+
+  Future<List<DriveBackupFile>> listGoogleDriveBackups() async {
+    if (!isFullAccess) {
+      throw StateError('Google Drive cloud restore requires Full Access.');
+    }
+    return _googleDriveService.listBackups();
+  }
+
+  Future<void> restoreFromGoogleDrive(String fileId) async {
+    if (!isFullAccess) {
+      throw StateError('Google Drive cloud restore requires Full Access.');
+    }
+    _isSyncingCloud = true;
+    notifyListeners();
+    try {
+      await _googleDriveService.restoreBackup(fileId);
+      await reloadSettingsAndData();
+    } finally {
+      _isSyncingCloud = false;
+      notifyListeners();
+    }
+  }
+
+  void _triggerBackgroundFirebaseSync() {
+    if (!isFullAccess || !_settings.firebaseAutoSyncEnabled) return;
+    unawaited(
+      _firebaseSyncService
+          .syncToFirebase(
+            phone: _settings.signedInPhone,
+            deviceId: _deviceId,
+          )
+          .then((syncedAt) async {
+            _settings = _settings.copyWith(
+              lastFirebaseSyncAt: syncedAt.toIso8601String(),
+            );
+            await _settingsService.saveSettings(_settings);
+            notifyListeners();
+          })
+          .catchError((_) {}),
+    );
+  }
+
+  // -------------------- APP LOCK --------------------
+
+  bool verifyPin(String entered) {
+    if (entered == _settings.appLockPin) {
+      _isLocked = false;
+      notifyListeners();
+      return true;
+    }
+    return false;
+  }
+
+  void lockApp() {
+    if (isFullAccess &&
+        _settings.appLockEnabled &&
+        _settings.appLockPin.isNotEmpty) {
+      _isLocked = true;
+      notifyListeners();
+    }
+  }
+
+  // -------------------- SETTINGS --------------------
+
+  Future<void> updateSettings(ShopSettings updated) async {
+    ShopSettings effective = updated;
+    if (!isFullAccess) {
+      final singlePhone = effective.phones
+          .map((e) => e.trim())
+          .where((e) => e.isNotEmpty)
+          .take(1)
+          .toList();
+      effective = effective.copyWith(
+        phones: singlePhone,
+        autoRefreshSeconds: 0,
+        appLockEnabled: false,
+        firebaseAutoSyncEnabled: false,
+      );
+    }
+    _settings = effective;
+    _recomputeLicense();
+    if (!isFullAccess || !effective.appLockEnabled) {
+      _isLocked = false;
+    }
+    await _settingsService.saveSettings(effective);
+    _configureAutoRefreshTimer();
+    notifyListeners();
+    _triggerBackgroundFirebaseSync();
+  }
+
+  Future<void> toggleLanguage() async {
+    final nextLang = _settings.language == AppLanguage.si
+        ? AppLanguage.en
+        : AppLanguage.si;
+    await updateSettings(_settings.copyWith(language: nextLang));
+  }
+
+  Future<void> toggleDarkMode() async {
+    await updateSettings(_settings.copyWith(darkMode: !_settings.darkMode));
+  }
+
+  Future<String> saveBrandingImage({
+    required String sourcePath,
+    required String targetName,
+  }) {
+    return _settingsService.persistBrandingImage(
+      sourcePath: sourcePath,
+      targetFileName: targetName,
+    );
+  }
+
+  // -------------------- FRUIT CATALOG --------------------
+
+  Future<void> addFruit({
+    required String nameSi,
+    required String nameEn,
+  }) async {
+    await _db.insertFruit(nameSi: nameSi, nameEn: nameEn);
+    await refreshAll();
+  }
+
+  Future<void> updateFruit(FruitCatalogItem item) async {
+    await _db.updateFruit(item);
+    await refreshAll();
+  }
+
+  Future<void> deleteFruit(int id) async {
+    await _db.deleteFruit(id);
+    await refreshAll();
+  }
+
+  // -------------------- VENDOR & BATCH ACTIONS --------------------
+
+  Future<void> addVendor({
+    required String name,
+    required String phone,
+    required String area,
+  }) async {
+    await _db.insertVendor(Vendor(
+      name: name.trim(),
+      phone: phone.trim(),
+      area: area.trim(),
+      createdAt: DateTime.now(),
+    ));
+    await refreshAll();
+    _triggerBackgroundFirebaseSync();
+  }
+
+  Future<void> updateVendor(Vendor vendor) async {
+    await _db.updateVendor(vendor);
+    await refreshAll();
+    _triggerBackgroundFirebaseSync();
+  }
+
+  Future<String> getNextBatchCode() => _db.generateNextBatchCode();
+
+  Future<void> addBatch({
+    required String batchCode,
+    required int vendorId,
+    required String fruitName,
+    required StockUnit stockUnit,
+    required double quantity,
+    String notes = '',
+  }) async {
+    final isBoxes = stockUnit == StockUnit.boxes;
+    await _db.insertBatch(FruitBatch(
+      batchCode: batchCode.trim(),
+      vendorId: vendorId,
+      fruitName: fruitName.trim(),
+      stockUnit: stockUnit,
+      initialWeightKg: isBoxes ? 0.0 : quantity,
+      remainingWeightKg: isBoxes ? 0.0 : quantity,
+      initialCrates: isBoxes ? quantity.round() : 0,
+      remainingCrates: isBoxes ? quantity.round() : 0,
+      notes: notes.trim(),
+      receivedAt: DateTime.now(),
+    ));
+    await refreshAll();
+    _triggerBackgroundFirebaseSync();
+  }
+
+  Future<void> updateBatch(FruitBatch batch) async {
+    await _db.updateBatch(batch);
+    await refreshAll();
+    _triggerBackgroundFirebaseSync();
+  }
+
+  Future<void> closeBatch(int batchId) async {
+    await _db.closeBatch(batchId);
+    await refreshAll();
+    _triggerBackgroundFirebaseSync();
+  }
+
+  Future<VendorSettlement> settleVendor({
+    required Vendor vendor,
+    FruitBatch? batch,
+    required double laborCharge,
+    required double transportCharge,
+    String notes = '',
+  }) async {
+    if (!isFullAccess) {
+      throw StateError('Vendor Settlement requires Full Access.');
+    }
+    final settlement = await _db.settleVendor(
+      vendor: vendor,
+      batch: batch,
+      laborCharge: laborCharge,
+      transportCharge: transportCharge,
+      notes: notes,
+    );
+    await refreshAll();
+    _triggerBackgroundFirebaseSync();
+    return settlement;
+  }
+
+  // -------------------- CUSTOMER & CREDIT ACTIONS --------------------
+
+  Future<void> addCustomer({
+    required String name,
+    required String phone,
+    required String shopName,
+    required double creditLimit,
+  }) async {
+    await _db.insertCustomer(Customer(
+      name: name.trim(),
+      phone: phone.trim(),
+      shopName: shopName.trim(),
+      creditLimit: creditLimit,
+      createdAt: DateTime.now(),
+    ));
+    await refreshAll();
+  }
+
+  Future<void> updateCustomer(Customer customer) async {
+    await _db.updateCustomer(customer);
+    await refreshAll();
+  }
+
+  Future<CreditPayment> recordCreditPayment({
+    required Customer customer,
+    required double amount,
+    String notes = '',
+  }) async {
+    final payment = await _db.recordCreditPayment(
+      customer: customer,
+      amount: amount,
+      notes: notes,
+    );
+    await refreshAll();
+    _triggerBackgroundFirebaseSync();
+    return payment;
+  }
+
+  Future<LaborPayment> recordLaborPayment({
+    required String workerName,
+    required double amount,
+    String notes = '',
+  }) async {
+    if (!isFullAccess) {
+      throw StateError('Quick Payments require Full Access.');
+    }
+    final payment = await _db.insertLaborPayment(
+      workerName: workerName,
+      amount: amount,
+      notes: notes,
+    );
+    await refreshAll();
+    _triggerBackgroundFirebaseSync();
+    return payment;
+  }
+
+  // -------------------- POS SALE & RETURN ACTIONS --------------------
+
+  Future<Sale> completeSale({
+    Customer? customer,
+    required String walkInName,
+    required PaymentMode paymentMode,
+    required List<SaleItem> items,
+    required double paidAmount,
+    double laborCharge = 0.0,
+    double transportCharge = 0.0,
+    String notes = '',
+  }) async {
+    final effectiveLabor = isFullAccess ? laborCharge : 0.0;
+    final effectiveTransport = isFullAccess ? transportCharge : 0.0;
+    final invoiceNo = await _db.generateNextInvoiceNo();
+    final itemsTotal = items.fold<double>(0.0, (sum, i) => sum + i.lineTotal);
+    final total = double.parse(
+        (itemsTotal + effectiveLabor + effectiveTransport).toStringAsFixed(2));
+    final commissionTotal =
+        items.fold<double>(0.0, (sum, i) => sum + i.commissionAmount);
+
+    final double actualPaid;
+    final double balance;
+    switch (paymentMode) {
+      case PaymentMode.cash:
+        actualPaid = total;
+        balance = 0.0;
+        break;
+      case PaymentMode.credit:
+        actualPaid = 0.0;
+        balance = total;
+        break;
+      case PaymentMode.partial:
+        actualPaid = paidAmount.clamp(0.0, total);
+        balance = (total - actualPaid).clamp(0.0, total);
+        break;
+    }
+
+    final sale = Sale(
+      invoiceNo: invoiceNo,
+      customerId: customer?.id,
+      customerName: customer?.displayLabel ?? walkInName,
+      paymentMode: paymentMode,
+      laborCharge: effectiveLabor,
+      transportCharge: effectiveTransport,
+      totalAmount: total,
+      paidAmount: actualPaid,
+      balanceAmount: balance,
+      commissionTotal: commissionTotal,
+      notes: notes,
+      createdAt: DateTime.now(),
+      items: items,
+    );
+
+    final saved = await _db.createSale(sale);
+    await refreshAll();
+    _triggerBackgroundFirebaseSync();
+    return saved;
+  }
+
+  Future<SaleReturn> createSaleReturn({
+    required Sale sale,
+    required SaleItem item,
+    required double weightKg,
+    required int crates,
+    required ReturnRefundMode refundMode,
+    required bool restockBatch,
+    String reason = '',
+  }) async {
+    final ret = await _db.createSaleReturn(
+      sale: sale,
+      item: item,
+      weightKg: weightKg,
+      crates: crates,
+      refundMode: refundMode,
+      restockBatch: restockBatch,
+      commissionPercent: _settings.commissionPercent,
+      reason: reason,
+    );
+    await refreshAll();
+    _triggerBackgroundFirebaseSync();
+    return ret;
+  }
+}

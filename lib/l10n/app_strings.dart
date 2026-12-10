@@ -1,0 +1,306 @@
+enum AppLanguage { si, en }
+
+class AppStrings {
+  final AppLanguage language;
+
+  const AppStrings(this.language);
+
+  bool get isSi => language == AppLanguage.si;
+
+  String t(String si, String en) => isSi ? si : en;
+
+  // App & Navigation
+  String get appTitle => t('පළතුරු හෝල්සේල් POS', 'Fruit Wholesale POS');
+  String get navDashboard => t('මුල් පිටුව', 'Dashboard');
+  String get navPos => t('බිල්පත් (POS)', 'POS Billing');
+  String get navVendors => t('වෙන්ඩර්වරු', 'Vendors');
+  String get navCustomers => t('ගැනුම්කරුවන්', 'Customers');
+  String get navReports => t('වාර්තා', 'Reports');
+  String get navSettings => t('සැකසුම්', 'Settings');
+
+  // Common Actions & Labels
+  String get save => t('සුරකින්න', 'Save');
+  String get cancel => t('අවලංගු කරන්න', 'Cancel');
+  String get delete => t('මකන්න', 'Delete');
+  String get edit => t('සංස්කරණය', 'Edit');
+  String get add => t('එකතු කරන්න', 'Add');
+  String get search => t('සොයන්න...', 'Search...');
+  String get printReceipt => t('මුද්‍රණය කරන්න', 'Print Receipt');
+  String get previewReceipt => t('බිල්පත බලන්න', 'Preview Receipt');
+  String get sharePdf => t('PDF බෙදාගන්න', 'Share PDF');
+  String get close => t('වසන්න', 'Close');
+  String get confirm => t('තහවුරු කරන්න', 'Confirm');
+  String get date => t('දිනය', 'Date');
+  String get time => t('වේලාව', 'Time');
+  String get notes => t('සටහන්', 'Notes');
+  String get phone => t('දුරකථන අංකය', 'Phone Number');
+  String get name => t('නම', 'Name');
+  String get total => t('මුළු එකතුව', 'Total');
+  String get amount => t('මුදල', 'Amount');
+  String get currency => 'Rs.';
+  String get kg => 'Kg';
+  String get crates => t('කූඩ/පෙට්ටි', 'Crates/Boxes');
+  String get noData => t('දත්ත නොමැත', 'No records found');
+
+  // Dashboard
+  String get todaySales => t('අද මුළු විකුණුම්', "Today's Sales");
+  String get todayCommission => t('අද කොමිස් ආදායම (10%)', "Today's Commission (10%)");
+  String get cashInHand => t('අතේ ඇති මුදල්', 'Cash in Hand');
+  String get totalOutstanding => t('මුළු ණය ඉතිරිය', 'Total Credit Outstanding');
+  String get activeBatches => t('සක්‍රීය තොග (Batches)', 'Active Batches');
+  String get quickActions => t('ක්ෂණික ක්‍රියා', 'Quick Actions');
+  String get newSale => t('නව බිලක්', 'New Bill');
+  String get stockIn => t('බඩු භාරගැනීම', 'Stock In');
+  String get settleCredit => t('ණය පියවීම', 'Settle Credit');
+  String get vendorSettlement => t('වෙන්ඩර් ගිණුම් පියවීම', 'Vendor Settlement');
+  String get recentBills => t('මෑත බිල්පත්', 'Recent Bills');
+
+  // Vendors & Batches
+  String get vendorsTitle => t('වෙන්ඩර් සහ තොග කළමනාකරණය', 'Vendors & Stock Management');
+  String get addVendor => t('නව වෙන්ඩර් කෙනෙක්', 'Add Vendor');
+  String get editVendor => t('වෙන්ඩර් සංස්කරණය', 'Edit Vendor');
+  String get villageArea => t('ගම / ප්‍රදේශය', 'Village / Area');
+  String get vendorBatches => t('තොග (Lots)', 'Batches / Lots');
+  String get addBatch => t('බඩු භාරගැනීම (Stock In)', 'Stock In / New Lot');
+  String get batchCode => t('තොග කේතය (Batch ID)', 'Batch ID / Lot No');
+  String get fruitType => t('පළතුරු වර්ගය', 'Fruit Type');
+  String get initialWeight => t('ලැබුණු බර (Kg)', 'Initial Weight (Kg)');
+  String get remainingWeight => t('ඉතිරි බර (Kg)', 'Remaining (Kg)');
+  String get crateCount => t('කූඩ / පෙට්ටි ගණන', 'Crates / Boxes');
+  String get grossSales => t('මුළු විකුණුම්', 'Gross Sales');
+  String get commission10 => t('කොමිස් (10%)', 'Commission (10%)');
+  String get vendorPayable90 => t('වෙන්ඩර් හිමිකම (90%)', 'Vendor Share (90%)');
+  String get laborFee => t('කම්කරු කුලී', 'Labor Charge');
+  String get transportFee => t('ප්‍රවාහන ගාස්තු', 'Transport Charge');
+  String get netPayable => t('ගෙවිය යුතු ශුද්ධ මුදල', 'Net Payable');
+  String get settled => t('පියවා ඇත', 'Settled');
+  String get unsettled => t('පියවා නැත', 'Unsettled');
+  String get settleVendorNow => t('වෙන්ඩර් ගිණුම පියවන්න', 'Settle Vendor Account');
+  String get settlementHistory => t('ගිණුම් පියවීම් ඉතිහාසය', 'Settlement History');
+
+  // POS Billing
+  String get posTitle => t('බිල්පත් නිකුත් කිරීම (POS)', 'POS Billing');
+  String get selectBatch => t('තොගය (Batch) තෝරන්න', 'Select Vendor Batch');
+  String get unitPrice => t('1kg මිල (Rs.)', 'Price per Kg (Rs.)');
+  String get weightKg => t('බර (Kg)', 'Weight (Kg)');
+  String get addToBill => t('බිලට එක් කරන්න', 'Add to Bill');
+  String get billItems => t('බිල් අයිතම', 'Bill Items');
+  String get paymentMode => t('ගෙවීම් ක්‍රමය', 'Payment Mode');
+  String get payCash => t('අත්පිට මුදලට (Cash)', 'On Cash');
+  String get payCredit => t('ණයට (Credit)', 'Credit');
+  String get payPartial => t('කොටසක් ගෙවීම (Partial)', 'Partial Payment');
+  String get selectCustomer => t('ගැනුම්කරු තෝරන්න', 'Select Customer');
+  String get walkInCustomer => t('සාමාන්‍ය ගැනුම්කරු', 'Walk-in Customer');
+  String get paidAmount => t('ගෙවූ මුදල', 'Paid Amount');
+  String get balanceDue => t('ඉතිරි ණය', 'Balance Due');
+  String get completeBill => t('බිල සම්පූර්ණ කරන්න', 'Complete & Save Bill');
+  String get completeAndPrint => t('සුරැක මුද්‍රණය කරන්න', 'Save & Print');
+  String get insufficientStock => t('තොගයේ ප්‍රමාණවත් බරක් නොමැත', 'Insufficient remaining stock in selected batch');
+  String get creditLimitWarning => t('අවවාදයයි: උපරිම ණය සීමාව ඉක්මවා ඇත!', 'Warning: Credit limit exceeded!');
+
+  // Customers & Credit Ledger
+  String get customersTitle => t('ගැනුම්කරුවන් සහ ණය පොත', 'Customers & Credit Ledger');
+  String get addCustomer => t('නව ගැනුම්කරු', 'Add Customer');
+  String get editCustomer => t('ගැනුම්කරු සංස්කරණය', 'Edit Customer');
+  String get shopName => t('කඩේ නම', 'Shop Name');
+  String get creditLimit => t('උපරිම ණය සීමාව', 'Credit Limit');
+  String get outstandingBalance => t('ගෙවීමට ඇති ණය', 'Outstanding Balance');
+  String get recordPayment => t('ණය ගෙවීමක් සටහන් කරන්න', 'Record Credit Payment');
+  String get paymentHistory => t('ගෙවීම් ඉතිහාසය', 'Payment History');
+  String get creditInvoices => t('ණය බිල්පත්', 'Credit Invoices');
+
+  // Reports
+  String get reportsTitle => t('වාර්තා සහ විශ්ලේෂණ', 'Reports & Analytics');
+  String get dailySalesReport => t('දෛනික අලෙවි වාර්තාව', 'Daily Sales Report');
+  String get dailyCommissionReport => t('දෛනික කොමිස් වාර්තාව', 'Daily Commission Report');
+  String get vendorStatementReport => t('වෙන්ඩර් වාර්තාව', 'Vendor Statement');
+  String get customerOutstandingReport => t('ණය වාර්තාව', 'Customer Outstanding');
+  String get cashSales => t('අත්පිට මුදල් විකුණුම්', 'Cash Sales');
+  String get creditSales => t('ණයට විකුණුම්', 'Credit Given');
+  String get creditCollected => t('ලැබුණු ණය මුදල්', 'Credit Collected');
+
+  // Settings & Branding
+  String get settingsTitle => t('සැකසුම් සහ Branding', 'Settings & Branding');
+  String get shopProfile => t('වෙළඳසැල් තොරතුරු', 'Shop Profile');
+  String get shopAddress => t('ලිපිනය', 'Address');
+  String get commissionRate => t('කොමිස් ප්‍රතිශතය (%)', 'Commission Rate (%)');
+  String get brandingAssets => t('ලාංඡන සහ පින්තූර (Branding)', 'Branding Assets');
+  String get companyLogo => t('Company Logo (App සහ PDF සඳහා)', 'Company Logo (App UI & PDF)');
+  String get thermalHeaderImage => t('Thermal Printer Header Image (B&W)', 'Thermal Printer Header Image (B&W)');
+  String get uploadImage => t('පින්තූරය තෝරන්න', 'Select Image');
+  String get removeImage => t('ඉවත් කරන්න', 'Remove');
+  String get printerSettings => t('Wi-Fi Thermal Printer සැකසුම්', 'Wi-Fi Thermal Printer Settings');
+  String get printerIp => t('Printer Static IP ලිපිනය', 'Printer Static IP Address');
+  String get printerPort => t('Port අංකය', 'Port Number');
+  String get paperWidth => t('කඩදාසි ප්‍රමාණය', 'Paper Width');
+  String get testPrint => t('පරීක්ෂණ මුද්‍රණය (Test Print)', 'Test Print');
+  String get languageSetting => t('භාෂාව (Language)', 'Language');
+  String get backupRestore => t('දත්ත Backup සහ Restore (JSON)', 'Offline JSON Backup & Restore');
+  String get exportBackup => t('JSON Backup ලබාගන්න', 'Export JSON Backup');
+  String get importBackup => t('JSON Backup Restore කරන්න', 'Import JSON Backup');
+
+  // Receipt Strings
+  String get rcBillNo => t('බිල් අංකය', 'Bill No');
+  String get rcCustomer => t('ගැනුම්කරු', 'Customer');
+  String get rcItem => t('අයිතමය', 'Item');
+  String get rcWeight => t('බර(Kg)', 'Wt(Kg)');
+  String get rcPrice => t('මිල', 'Price');
+  String get rcTotal => t('එකතුව', 'Total');
+  String get rcGrandTotal => t('මුළු එකතුව (Total)', 'Grand Total');
+  String get rcPaid => t('ගෙවූ මුදල (Paid)', 'Paid Amount');
+  String get rcBalance => t('ඉතිරි ණය (Balance)', 'Balance Due');
+  String get rcPaymentMethod => t('ගෙවීම් ක්‍රමය', 'Payment Mode');
+  String get rcThankYou => t('ස්තූතියි! නැවත එන්න.', 'Thank you! Come again.');
+  String get rcCreditPaymentTitle => t('ණය ගෙවීමේ රිසිට්පත', 'CREDIT PAYMENT RECEIPT');
+  String get rcPrevBalance => t('පෙර ණය ඉතිරිය', 'Previous Balance');
+  String get rcNewBalance => t('නව ණය ඉතිරිය', 'Remaining Balance');
+  String get rcVendorSettlementTitle => t('වෙන්ඩර් ගිණුම් පියවීමේ වාර්තාව', 'VENDOR SETTLEMENT RECEIPT');
+  String get rcVendor => t('වෙන්ඩර්', 'Vendor');
+  String get rcCommission => t('කොමිස්', 'Commission');
+  String get rcSoldItems => t('විකුණූ අයිතම', 'Sold Items');
+  String get rcReturns => t('ආපසු භාරගැනීම්', 'Returns');
+
+  // Fruit Catalog Management
+  String get manageFruitList => t('පළතුරු ලැයිස්තුව සංස්කරණය', 'Edit Fruit List');
+  String get addFruit => t('නව පළතුරක් එක් කරන්න', 'Add Fruit');
+  String get editFruit => t('පළතුර සංස්කරණය', 'Edit Fruit');
+  String get fruitNameLabel => t('පළතුරු නම', 'Fruit Name');
+  String get deleteFruitConfirm => t('මෙම පළතුර ලැයිස්තුවෙන් ඉවත් කරන්නද?', 'Remove this fruit from the list?');
+
+  // Bill Header / Logo / Footer / Multiple Phones
+  String get thermalLogoSize => t('බිල්පතේ Logo ප්‍රමාණය', 'Bill Logo Size');
+  String get showShopDetailsOnBill => t('බිල්පතේ කඩේ නම, ලිපිනය සහ දුරකථන පෙන්වන්න', 'Show Shop Name, Address & Phones on Bill');
+  String get phoneNumbers => t('දුරකථන අංක (බහු අංක)', 'Phone Numbers (Multiple)');
+  String get addPhoneNumber => t('දුරකථන අංකයක් එක් කරන්න', 'Add Phone Number');
+  String get receiptFooterSettings => t('බිල්පත් පාදක සටහන (Footer)', 'Receipt Footer (Both Languages)');
+  String get footerSinhala => t('පාදක සටහන (සිංහල)', 'Receipt Footer (Sinhala)');
+  String get footerEnglish => t('පාදක සටහන (English)', 'Receipt Footer (English)');
+  String get rcTel => t('දු.ක', 'Tel');
+
+  // Return Item Feature
+  String get returnItem => t('භාණ්ඩ ආපසු භාරගැනීම', 'Return Item');
+  String get returnsTitle => t('ආපසු භාරගත් භාණ්ඩ (Returns)', 'Item Returns');
+  String get selectBillToReturn => t('ආපසු භාරගැනීමට බිල්පත තෝරන්න', 'Select Bill to Return');
+  String get returnWeightKg => t('ආපසු බර (Kg)', 'Return Weight (Kg)');
+  String get returnCrates => t('ආපසු කූඩ ගණන', 'Return Crates');
+  String get returnReason => t('හේතුව (උදා: නරක් වී ඇත)', 'Reason (e.g. Damaged / Spoiled)');
+  String get refundMode => t('මුදල් ආපසු දෙන ක්‍රමය', 'Refund Mode');
+  String get refundCash => t('මුදල් ආපසු දීම (Cash Refund)', 'Cash Refund');
+  String get refundReduceCredit => t('ණය ගිණුමෙන් අඩු කිරීම', 'Deduct from Credit');
+  String get restockBatch => t('තොගයට (Batch) නැවත එකතු කරන්න', 'Add back to Batch stock');
+  String get rcReturnTitle => t('භාණ්ඩ ආපසු භාරගැනීමේ රිසිට්පත', 'ITEM RETURN RECEIPT');
+  String get rcReturnNo => t('ආපසු අංකය', 'Return No');
+  String get rcOriginalBill => t('මුල් බිල් අංකය', 'Original Bill');
+  String get rcRefundAmount => t('ආපසු මුදල', 'Refund Amount');
+  String get returnHistory => t('ආපසු භාරගැනීම් ඉතිහාසය', 'Return History');
+  String get todayReturns => t('අද ආපසු භාරගැනීම්', "Today's Returns");
+
+  // App Lock Feature
+  String get appLockTitle => t('App Lock (PIN ආරක්ෂාව)', 'App Lock (PIN Security)');
+  String get enableAppLock => t('App Lock සක්‍රීය කරන්න', 'Enable PIN App Lock');
+  String get lockOnBackground => t('App එක වසා නැවත විවෘත කරන විට Lock කරන්න', 'Lock when returning from background');
+  String get changePin => t('PIN අංකය වෙනස් කරන්න', 'Change PIN');
+  String get setPin => t('නව PIN අංකයක් සකසන්න', 'Set 4-Digit PIN');
+  String get enterPin => t('PIN අංකය ඇතුළත් කරන්න', 'Enter PIN to Unlock');
+  String get confirmPin => t('PIN අංකය නැවත ඇතුළත් කරන්න', 'Confirm 4-Digit PIN');
+  String get wrongPin => t('වැරදි PIN අංකයකි. නැවත උත්සාහ කරන්න.', 'Incorrect PIN. Please try again.');
+  String get pinMismatch => t('PIN අංක දෙක නොගැලපේ', 'PINs do not match');
+  String get pinSaved => t('PIN අංකය සුරැකිණි', 'PIN saved');
+  String get lockNow => t('App එක Lock කරන්න', 'Lock App');
+
+  // Theme (Day / Night) & Stock Units / Edit Stock / Search
+  String get themeModeTitle => t('තේමාව (දිවා / රාත්‍රී)', 'Theme Mode (Day / Night)');
+  String get dayMode => t('දිවා (Day)', 'Day Mode');
+  String get nightMode => t('රාත්‍රී (Night)', 'Night Mode');
+  String get stockUnitLabel => t('තොග ඒකකය (KG / පෙට්ටි)', 'Stock Unit');
+  String get unitKg => 'KG';
+  String get unitBoxes => t('පෙට්ටි / Boxes', 'Boxes');
+  String get quantityLabel => t('ප්‍රමාණය', 'Quantity');
+  String get boxesQtyLabel => t('පෙට්ටි / කූඩ ගණන', 'Boxes Count');
+  String get pricePerBox => t('පෙට්ටියක මිල (Rs.)', 'Price per Box (Rs.)');
+  String get editStock => t('තොගය සංස්කරණය', 'Edit Stock');
+  String get searchVendors => t('වෙන්ඩර් නම, ගම හෝ දුරකථනයෙන් සොයන්න...', 'Search vendor by name, address, or phone...');
+  String get rcQtyHeader => t('ප්‍රමාණය', 'Qty');
+
+  // v1.0.3 additions
+  String get fruitNameSi => t('පළතුරු නම (සිංහල)', 'Fruit Name (Sinhala)');
+  String get fruitNameEn => t('පළතුරු නම (English)', 'Fruit Name (English)');
+  String get priceBasis => t('මිල ගණනය කරන ක්‍රමය', 'Price By');
+  String get priceByKg => t('1kg මිලට (KG)', 'Per KG');
+  String get priceByBox => t('පෙට්ටියක මිලට (Box)', 'Per Box');
+  String get optionalWeightKg => t('බර (Kg) - විකල්ප', 'Weight (Kg) - Optional');
+  String get rcSubtotal => t('අයිතම එකතුව', 'Items Subtotal');
+  String get rcBoxesPurchased => t('මිලදී ගත් පෙට්ටි ගණන', 'Boxes Purchased');
+  String get rcBoxesSold => t('විකුණූ පෙට්ටි ගණන', 'Boxes Sold');
+  String get additionalCharges => t('අමතර ගාස්තු (විකල්ප)', 'Additional Charges (Optional)');
+
+  // v1.0.5 additions
+  String get searchCustomers => t('ගැනුම්කරු නම, කඩේ නම හෝ දුරකථනයෙන් සොයන්න...', 'Search customer by name, shop, or phone...');
+  String get footerStyle => t('පාදක අකුරු විලාසය (Footer Style)', 'Footer Font Style');
+  String get fontSize => t('අකුරු ප්‍රමාණය', 'Font Size');
+  String get previewBeforePrint => t('මුද්‍රණයට පෙර බලන්න (Test Preview)', 'Preview Test Before Print');
+  String get printContrast => t('මුද්‍රණ තදබව (Print Contrast)', 'Print Contrast');
+  String get lightContrast => t('ලා (Light)', 'Light');
+  String get darkContrast => t('තද (Dark)', 'Dark');
+  String get quickPayments => t('ක්ෂණික ගෙවීම්', 'Quick Payments');
+  String get laborPayment => t('කම්කරු ගෙවීම', 'Labor Payment');
+  String get extraCreditPaid => t('අමතර ණය ගෙවීම', 'Extra Credit Paid');
+  String get workerName => t('කම්කරුවාගේ නම / විස්තරය', 'Worker Name / Description');
+  String get laborPaymentsToday => t('අද කම්කරු ගෙවීම්', "Today's Labor Payments");
+  String get autoRefreshTitle => t('ස්වයංක්‍රීය යාවත්කාලීන කාලය (Auto Refresh)', 'Auto Refresh Interval');
+  String get off => t('අක්‍රීයයි (Off)', 'Off');
+  String get preSetupTitle => t('මූලික සැකසුම (Quick Shop Setup)', 'Welcome — Initial Shop Setup');
+  String get preSetupSubtitle => t('ඔබේ කඩේ තොරතුරු, Logo සහ ප්‍රින්ටරය සකසා ආරම්භ කරන්න.', 'Configure your shop details, logo, and thermal printer to get started.');
+  String get saveAndStart => t('සුරැක POS ආරම්භ කරන්න', 'Save & Start POS');
+  String get skipForNow => t('දැනට මඟහරින්න', 'Skip for now');
+  String get runPreSetup => t('මූලික සැකසුම නැවත විවෘත කරන්න', 'Re-open Initial Setup Wizard');
+  String get printerConnectionType => t('ප්‍රින්ටර් සම්බන්ධතා වර්ගය', 'Printer Connection Type');
+  String get wifiPrinter => t('Wi-Fi ප්‍රින්ටරය', 'Wi-Fi Printer');
+  String get bluetoothPrinter => t('Bluetooth ප්‍රින්ටරය', 'Bluetooth Printer');
+  String get selectBluetoothPrinter => t('Bluetooth ප්‍රින්ටරය තෝරන්න', 'Select Paired Bluetooth Printer');
+  String get noPairedBluetooth => t('Pair කළ Bluetooth ප්‍රින්ටර් හමු නොවීය. Android Settings වලින් පළමුව Pair කරන්න.', 'No paired Bluetooth devices found. Pair your printer in Android Bluetooth Settings first.');
+
+  // v1.1.0 Licensing, Phone Sign-In, Cloud Sync & Google Drive
+  String get phoneSignInTitle => t('දුරකථන අංකයෙන් පිවිසෙන්න', 'Phone Sign-In & License');
+  String get phoneSignInSubtitle => t('ඔබේ දුරකථන අංකය ඇතුළත් කර ආරම්භ කරන්න. සම්පූර්ණ ප්‍රවේශය (Full Access) සඳහා බලපත්‍ර යතුර ඇතුළත් කරන්න.', 'Enter your phone number to get started. Enter an annual license key to unlock Full Access, or leave it empty for Free Tier.');
+  String get yourPhoneNumber => t('ඔබේ දුරකථන අංකය', 'Your Phone Number');
+  String get enterValidPhone => t('කරුණාකර වලංගු දුරකථන අංකයක් ඇතුළත් කරන්න', 'Please enter a valid phone number');
+  String get deviceIdLabel => t('උපාංග හැඳුනුම්පත (Device ID)', 'Unique Device ID');
+  String get copyDeviceId => t('පිටපත් කරන්න', 'Copy ID');
+  String get deviceIdCopied => t('Device ID පිටපත් කරන ලදී', 'Device ID copied to clipboard');
+  String get smsInstructionsTitle => t('වාර්ෂික බලපත්‍ර යතුර ලබා ගන්නා ආකාරය', 'How to Get Your Annual License Key');
+  String get smsInstructionsBody => t('වාර්ෂික බලපත්‍ර යතුරක් (දින 365) ලබා ගැනීම සඳහා ඉහත Device ID එක +94750750651 අංකයට SMS මගින් එවන්න.', 'Send the Device ID above via SMS to +94750750651 to receive your 365-day annual license key.');
+  String get sendSmsNow => t('+94750750651 ට SMS යවන්න', 'Send SMS to +94750750651');
+  String get licenseKeyLabel => t('බලපත්‍ර යතුර (විකල්ප - Free Tier සඳහා හිස්ව තබන්න)', 'License Key (Optional — leave empty for Free Tier)');
+  String get licenseKeyHint => 'YYYYMMDD-XXXXXXXXXXXXXXXX';
+  String get continueBtn => t('ඉදිරියට යන්න (Continue)', 'Continue');
+  String get continueFreeTierHint => t('බලපත්‍ර යතුර හිස්ව තබා Continue එබීමෙන් Free Tier මාදිලියෙන් භාවිතා කළ හැක.', 'Leave License Key empty and tap Continue to use Free Tier mode.');
+  String get invalidLicenseKey => t('වලංගු නොවන බලපත්‍ර යතුරකි. Device ID සහ යතුර පරීක්ෂා කරන්න.', 'Invalid license key for this device. Please check your key and try again.');
+  String get expiredLicenseKey => t('මෙම බලපත්‍ර යතුර කල් ඉකුත් වී ඇත. අලුත් කිරීම සඳහා +94750750651 ට SMS එවන්න.', 'This license key has expired. Send your Device ID via SMS to +94750750651 to renew.');
+  String get fullAccessUnlocked => t('Full Access (දින 365) සාර්ථකව සක්‍රීය විය!', 'Full Access unlocked successfully!');
+  String get freeTierMode => t('Free Tier', 'Free Tier');
+  String get fullAccessMode => t('Full Access', 'Full Access');
+  String get licenseExpiredBadge => t('බලපත්‍රය කල් ඉකුත් වී ඇත', 'License Expired');
+  String get validUntil => t('වලංගු දිනය', 'Valid until');
+  String get daysRemaining => t('දින ඉතිරියි', 'days left');
+  String get accountAndLicense => t('ගිණුම සහ බලපත්‍රය (Account & License)', 'Account & License');
+  String get activateLicense => t('බලපත්‍ර යතුර ඇතුළත් කරන්න / Upgrade', 'Activate / Upgrade License');
+  String get fullAccessRequiredTitle => t('Full Access අවශ්‍යයි', 'Full Access Required');
+  String get fullAccessRequiredDesc => t('මෙම විශේෂාංගය Full Access සඳහා පමණි. +94750750651 ට ඔබේ Device ID එක SMS කර වාර්ෂික බලපත්‍ර යතුර ලබාගන්න.', 'This feature is available in Full Access only. Send your Device ID via SMS to +94750750651 to get an annual license key.');
+  String get upgradeNow => t('Full Access සක්‍රීය කරන්න', 'Activate Full Access');
+  String get singlePhoneOnlyFree => t('Free Tier: එක් දුරකථන අංකයක් පමණි', 'Free Tier: Single phone number only');
+  String get onlineBackupsTitle => t('Online Backups & Cloud Sync (Firebase / Google Drive)', 'Online Backups & Cloud Sync');
+  String get firebaseSyncTitle => t('Google Firebase Online Sync', 'Google Firebase Online Sync');
+  String get firebaseSyncNow => t('Firebase වෙත Sync කරන්න', 'Sync to Firebase');
+  String get firebaseRestore => t('Firebase වෙතින් Restore කරන්න', 'Restore from Firebase');
+  String get firebaseAutoSync => t('ස්වයංක්‍රීය Firebase Sync (Auto-Sync)', 'Auto-Sync to Firebase');
+  String get googleDriveTitle => t('Google Drive Cloud Backup', 'Google Drive Cloud Backup');
+  String get googleDriveBackupNow => t('Google Drive වෙත Backup', 'Backup to Google Drive');
+  String get googleDriveRestore => t('Google Drive වෙතින් Restore', 'Restore from Google Drive');
+  String get googleDriveSignIn => t('Google ගිණුම සම්බන්ධ කරන්න', 'Connect Google Account');
+  String get googleDriveSignOut => t('ඉවත් වන්න', 'Sign Out');
+  String get lastSyncedLabel => t('අවසන් Sync', 'Last synced');
+  String get lastBackupLabel => t('අවසන් Cloud Backup', 'Last cloud backup');
+  String get selectCloudBackup => t('Restore කිරීමට Google Drive Backup තෝරන්න', 'Select Google Drive Backup to Restore');
+  String get noCloudBackupsFound => t('Google Drive හි Backup ගොනු හමු නොවීය', 'No POS backup files found in Google Drive');
+}

@@ -1,0 +1,50 @@
+import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:uuid/uuid.dart';
+
+/// Retrieves the Android device's unique `Settings.Secure.ANDROID_ID`
+/// via native platform channel (compatible with Android 10+ where Wi-Fi MAC
+/// address access is restricted) and provides a helper to launch the SMS app.
+class DeviceIdService {
+  static const _channel = MethodChannel('com.fruitpos/device_info');
+  static const _kFallbackDeviceId = 'fallback_device_id';
+
+  Future<String> getDeviceId() async {
+    try {
+      final raw = await _channel.invokeMethod<String>('getAndroidId');
+      if (raw != null && raw.trim().isNotEmpty) {
+        return raw.trim().toUpperCase();
+      }
+    } on MissingPluginException {
+      // Non-Android environment or unit tests: fall back to persisted ID.
+    } on PlatformException {
+      // Fall back to persisted ID if platform query fails.
+    }
+
+    final prefs = await SharedPreferences.getInstance();
+    final existing = prefs.getString(_kFallbackDeviceId);
+    if (existing != null && existing.trim().isNotEmpty) {
+      return existing.trim().toUpperCase();
+    }
+
+    final generated =
+        const Uuid().v4().replaceAll('-', '').substring(0, 16).toUpperCase();
+    await prefs.setString(_kFallbackDeviceId, generated);
+    return generated;
+  }
+
+  Future<bool> openSms({
+    required String phone,
+    required String body,
+  }) async {
+    try {
+      final ok = await _channel.invokeMethod<bool>('openSms', {
+        'phone': phone,
+        'body': body,
+      });
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+}

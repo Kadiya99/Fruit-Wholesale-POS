@@ -1,0 +1,1438 @@
+import 'package:path/path.dart' as p;
+import 'package:sqflite/sqflite.dart';
+
+import '../models/customer.dart';
+import '../models/fruit_batch.dart';
+import '../models/fruit_catalog_item.dart';
+import '../models/labor_payment.dart';
+import '../models/sale.dart';
+import '../models/sale_return.dart';
+import '../models/vendor.dart';
+import '../models/vendor_settlement.dart';
+
+class VendorUnsettledSummary {
+  final Vendor vendor;
+  final double unsettledGrossSales;
+  final double unsettledCommission;
+  final double unsettledPayable;
+  final double remainingStockKg;
+  final int remainingStockBoxes;
+  final int unsettledItemCount;
+
+  const VendorUnsettledSummary({
+    required this.vendor,
+    required this.unsettledGrossSales,
+    required this.unsettledCommission,
+    required this.unsettledPayable,
+    required this.remainingStockKg,
+    this.remainingStockBoxes = 0,
+    required this.unsettledItemCount,
+  });
+}
+
+class DailyReportSummary {
+  final DateTime date;
+  final double totalSales;
+  final double cashSales;
+  final double partialCashCollected;
+  final double creditGiven;
+  final double creditPaymentsCollected;
+  final double totalCommission;
+  final double totalReturns;
+  final double cashRefunds;
+  final double laborPaymentsTotal;
+  final int invoiceCount;
+
+  const DailyReportSummary({
+    required this.date,
+    required this.totalSales,
+    required this.cashSales,
+    required this.partialCashCollected,
+    required this.creditGiven,
+    required this.creditPaymentsCollected,
+    required this.totalCommission,
+    this.totalReturns = 0.0,
+    this.cashRefunds = 0.0,
+    this.laborPaymentsTotal = 0.0,
+    required this.invoiceCount,
+  });
+
+  double get totalCashInHand =>
+      cashSales +
+      partialCashCollected +
+      creditPaymentsCollected -
+      cashRefunds -
+      laborPaymentsTotal;
+}
+
+class DatabaseService {
+  DatabaseService._();
+  static final DatabaseService instance = DatabaseService._();
+
+  static const int _dbVersion = 5;
+  static const String _dbName = 'fruit_wholesale_pos.db';
+
+  Database? _db;
+
+  Future<Database> get database async {
+    if (_db != null) return _db!;
+    _db = await _initDatabase();
+    return _db!;
+  }
+
+  Future<Database> _initDatabase() async {
+    final dbPath = await getDatabasesPath();
+    final path = p.join(dbPath, _dbName);
+    return openDatabase(
+      path,
+      version: _dbVersion,
+      onConfigure: (db) async {
+        await db.execute('PRAGMA foreign_keys = ON');
+      },
+      onCreate: _onCreate,
+      onUpgrade: _onUpgrade,
+    );
+  }
+
+  Future<void> _onCreate(Database db, int version) async {
+    await db.execute('''
+      CREATE TABLE vendors (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        phone TEXT NOT NULL DEFAULT '',
+        area TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE fruit_batches (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        batch_code TEXT NOT NULL UNIQUE,
+        vendor_id INTEGER NOT NULL,
+        fruit_name TEXT NOT NULL,
+        stock_unit TEXT NOT NULL DEFAULT 'kg',
+        initial_weight_kg REAL NOT NULL,
+        remaining_weight_kg REAL NOT NULL,
+        initial_crates INTEGER NOT NULL DEFAULT 0,
+        remaining_crates INTEGER NOT NULL DEFAULT 0,
+        notes TEXT NOT NULL DEFAULT '',
+        is_closed INTEGER NOT NULL DEFAULT 0,
+        received_at TEXT NOT NULL,
+        FOREIGN KEY (vendor_id) REFERENCES vendors(id) ON DELETE RESTRICT
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE customers (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        phone TEXT NOT NULL DEFAULT '',
+        shop_name TEXT NOT NULL DEFAULT '',
+        credit_limit REAL NOT NULL DEFAULT 0,
+        outstanding_balance REAL NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE sales (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        invoice_no TEXT NOT NULL UNIQUE,
+        customer_id INTEGER,
+        customer_name TEXT NOT NULL,
+        payment_mode TEXT NOT NULL,
+        labor_charge REAL NOT NULL DEFAULT 0,
+        transport_charge REAL NOT NULL DEFAULT 0,
+        total_amount REAL NOT NULL,
+        paid_amount REAL NOT NULL,
+        balance_amount REAL NOT NULL,
+        commission_total REAL NOT NULL,
+        notes TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE SET NULL
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE vendor_settlements (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        settlement_no TEXT NOT NULL UNIQUE,
+        vendor_id INTEGER NOT NULL,
+        batch_id INTEGER,
+        gross_sales REAL NOT NULL,
+        commission_amount REAL NOT NULL,
+        labor_charge REAL NOT NULL DEFAULT 0,
+        transport_charge REAL NOT NULL DEFAULT 0,
+        net_payable REAL NOT NULL,
+        notes TEXT NOT NULL DEFAULT '',
+        settled_at TEXT NOT NULL,
+        FOREIGN KEY (vendor_id) REFERENCES vendors(id) ON DELETE RESTRICT,
+        FOREIGN KEY (batch_id) REFERENCES fruit_batches(id) ON DELETE SET NULL
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE sale_items (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        sale_id INTEGER NOT NULL,
+        batch_id INTEGER NOT NULL,
+        batch_code TEXT NOT NULL,
+        vendor_id INTEGER NOT NULL,
+        fruit_name TEXT NOT NULL,
+        weight_kg REAL NOT NULL,
+        crates INTEGER NOT NULL DEFAULT 0,
+        priced_by_box INTEGER NOT NULL DEFAULT 0,
+        unit_price REAL NOT NULL,
+        line_total REAL NOT NULL,
+        commission_amount REAL NOT NULL,
+        vendor_amount REAL NOT NULL,
+        settlement_id INTEGER,
+        FOREIGN KEY (sale_id) REFERENCES sales(id) ON DELETE CASCADE,
+        FOREIGN KEY (batch_id) REFERENCES fruit_batches(id) ON DELETE RESTRICT,
+        FOREIGN KEY (vendor_id) REFERENCES vendors(id) ON DELETE RESTRICT,
+        FOREIGN KEY (settlement_id) REFERENCES vendor_settlements(id) ON DELETE SET NULL
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE credit_payments (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        receipt_no TEXT NOT NULL UNIQUE,
+        customer_id INTEGER NOT NULL,
+        amount REAL NOT NULL,
+        previous_balance REAL NOT NULL,
+        remaining_balance REAL NOT NULL,
+        notes TEXT NOT NULL DEFAULT '',
+        paid_at TEXT NOT NULL,
+        FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE CASCADE
+      )
+    ''');
+
+    await _createV2Tables(db);
+    await _createV5Tables(db);
+
+    await db.execute(
+        'CREATE INDEX idx_batches_vendor ON fruit_batches(vendor_id)');
+    await db.execute(
+        'CREATE INDEX idx_sales_created_at ON sales(created_at)');
+    await db.execute(
+        'CREATE INDEX idx_sale_items_vendor ON sale_items(vendor_id, settlement_id)');
+    await db.execute(
+        'CREATE INDEX idx_credit_payments_customer ON credit_payments(customer_id)');
+  }
+
+  Future<void> _addColumnIfMissing(
+    Database db,
+    String table,
+    String column,
+    String definition,
+  ) async {
+    final cols = await db.rawQuery('PRAGMA table_info($table)');
+    final exists = cols.any((c) => c['name'] == column);
+    if (!exists) {
+      await db.execute('ALTER TABLE $table ADD COLUMN $column $definition');
+    }
+  }
+
+  Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
+    if (oldVersion < 2) {
+      await _createV2Tables(db);
+    }
+    if (oldVersion < 3) {
+      await _addColumnIfMissing(
+        db,
+        'fruit_batches',
+        'stock_unit',
+        "TEXT NOT NULL DEFAULT 'kg'",
+      );
+    }
+    if (oldVersion < 4) {
+      await _addColumnIfMissing(
+        db,
+        'sales',
+        'labor_charge',
+        'REAL NOT NULL DEFAULT 0',
+      );
+      await _addColumnIfMissing(
+        db,
+        'sales',
+        'transport_charge',
+        'REAL NOT NULL DEFAULT 0',
+      );
+      await _addColumnIfMissing(
+        db,
+        'sale_items',
+        'priced_by_box',
+        'INTEGER NOT NULL DEFAULT 0',
+      );
+      await _addColumnIfMissing(
+        db,
+        'fruit_catalog',
+        'name_si',
+        "TEXT NOT NULL DEFAULT ''",
+      );
+      await _addColumnIfMissing(
+        db,
+        'fruit_catalog',
+        'name_en',
+        "TEXT NOT NULL DEFAULT ''",
+      );
+      // Populate name_si and name_en from existing combined names
+      final rows = await db.query('fruit_catalog');
+      for (final r in rows) {
+        final parsed = FruitCatalogItem.fromMap(r);
+        await db.update(
+          'fruit_catalog',
+          {'name_si': parsed.nameSi, 'name_en': parsed.nameEn},
+          where: 'id = ?',
+          whereArgs: [parsed.id],
+        );
+      }
+    }
+    if (oldVersion < 5) {
+      await _createV5Tables(db);
+    }
+  }
+
+  Future<void> _createV5Tables(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS labor_payments (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        voucher_no TEXT NOT NULL UNIQUE,
+        worker_name TEXT NOT NULL,
+        amount REAL NOT NULL,
+        notes TEXT NOT NULL DEFAULT '',
+        paid_at TEXT NOT NULL
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_labor_payments_paid_at ON labor_payments(paid_at)',
+    );
+  }
+
+  Future<void> _createV2Tables(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS fruit_catalog (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL UNIQUE,
+        name_si TEXT NOT NULL DEFAULT '',
+        name_en TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS sale_returns (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        return_no TEXT NOT NULL UNIQUE,
+        sale_id INTEGER NOT NULL,
+        invoice_no TEXT NOT NULL,
+        sale_item_id INTEGER NOT NULL,
+        batch_id INTEGER NOT NULL,
+        batch_code TEXT NOT NULL,
+        vendor_id INTEGER NOT NULL,
+        customer_id INTEGER,
+        customer_name TEXT NOT NULL,
+        fruit_name TEXT NOT NULL,
+        weight_kg REAL NOT NULL,
+        crates INTEGER NOT NULL DEFAULT 0,
+        unit_price REAL NOT NULL,
+        return_amount REAL NOT NULL,
+        commission_reversed REAL NOT NULL,
+        vendor_deducted REAL NOT NULL,
+        refund_mode TEXT NOT NULL,
+        restock_batch INTEGER NOT NULL DEFAULT 1,
+        reason TEXT NOT NULL DEFAULT '',
+        settlement_id INTEGER,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (sale_id) REFERENCES sales(id) ON DELETE CASCADE,
+        FOREIGN KEY (sale_item_id) REFERENCES sale_items(id) ON DELETE CASCADE,
+        FOREIGN KEY (batch_id) REFERENCES fruit_batches(id) ON DELETE RESTRICT,
+        FOREIGN KEY (vendor_id) REFERENCES vendors(id) ON DELETE RESTRICT,
+        FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE SET NULL,
+        FOREIGN KEY (settlement_id) REFERENCES vendor_settlements(id) ON DELETE SET NULL
+      )
+    ''');
+
+    await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_sale_returns_sale ON sale_returns(sale_id)');
+    await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_sale_returns_vendor ON sale_returns(vendor_id, settlement_id)');
+
+    // Seed default fruits if table is empty
+    final existing = await db.rawQuery('SELECT COUNT(*) AS cnt FROM fruit_catalog');
+    final count = (existing.first['cnt'] as num?)?.toInt() ?? 0;
+    if (count == 0) {
+      final now = DateTime.now().toIso8601String();
+      for (final raw in FruitBatch.commonFruitSuggestions) {
+        final item = FruitCatalogItem.fromMap({
+          'name': raw,
+          'created_at': now,
+        });
+        await db.insert(
+          'fruit_catalog',
+          {
+            'name': item.name,
+            'name_si': item.nameSi,
+            'name_en': item.nameEn,
+            'created_at': now,
+          },
+          conflictAlgorithm: ConflictAlgorithm.ignore,
+        );
+      }
+    }
+  }
+
+  // -------------------- FRUIT CATALOG --------------------
+
+  Future<List<FruitCatalogItem>> getFruitCatalog() async {
+    final db = await database;
+    final rows =
+        await db.query('fruit_catalog', orderBy: 'name COLLATE NOCASE ASC');
+    return rows.map(FruitCatalogItem.fromMap).toList();
+  }
+
+  Future<int> insertFruit({
+    required String nameSi,
+    required String nameEn,
+  }) async {
+    final db = await database;
+    final combined = FruitCatalogItem.combineNames(nameSi, nameEn);
+    return db.insert(
+      'fruit_catalog',
+      {
+        'name': combined,
+        'name_si': nameSi.trim(),
+        'name_en': nameEn.trim(),
+        'created_at': DateTime.now().toIso8601String(),
+      },
+    );
+  }
+
+  Future<int> updateFruit(FruitCatalogItem item) async {
+    final db = await database;
+    final combined = FruitCatalogItem.combineNames(item.nameSi, item.nameEn);
+    return db.update(
+      'fruit_catalog',
+      {
+        'name': combined,
+        'name_si': item.nameSi.trim(),
+        'name_en': item.nameEn.trim(),
+      },
+      where: 'id = ?',
+      whereArgs: [item.id],
+    );
+  }
+
+  Future<void> deleteFruit(int id) async {
+    final db = await database;
+    await db.delete('fruit_catalog', where: 'id = ?', whereArgs: [id]);
+  }
+
+  // -------------------- VENDORS --------------------
+
+  Future<List<Vendor>> getVendors() async {
+    final db = await database;
+    final rows = await db.query('vendors', orderBy: 'name COLLATE NOCASE ASC');
+    return rows.map(Vendor.fromMap).toList();
+  }
+
+  Future<int> insertVendor(Vendor vendor) async {
+    final db = await database;
+    return db.insert('vendors', vendor.toMap());
+  }
+
+  Future<int> updateVendor(Vendor vendor) async {
+    final db = await database;
+    return db.update(
+      'vendors',
+      vendor.toMap(),
+      where: 'id = ?',
+      whereArgs: [vendor.id],
+    );
+  }
+
+  Future<void> deleteVendor(int vendorId) async {
+    final db = await database;
+    await db.delete('vendors', where: 'id = ?', whereArgs: [vendorId]);
+  }
+
+  // -------------------- BATCHES / STOCK IN --------------------
+
+  Future<String> generateNextBatchCode() async {
+    final db = await database;
+    final now = DateTime.now();
+    final datePrefix =
+        '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}';
+    final prefix = 'LOT-$datePrefix-';
+    final rows = await db.rawQuery(
+      'SELECT COUNT(*) as cnt FROM fruit_batches WHERE batch_code LIKE ?',
+      ['$prefix%'],
+    );
+    final count = (rows.first['cnt'] as num?)?.toInt() ?? 0;
+    return '$prefix${(count + 1).toString().padLeft(3, '0')}';
+  }
+
+  Future<List<FruitBatch>> getBatches({bool onlyAvailable = false}) async {
+    final db = await database;
+    final whereClause = onlyAvailable
+        ? "WHERE b.is_closed = 0 AND ((b.stock_unit = 'boxes' AND b.remaining_crates > 0) OR (b.stock_unit != 'boxes' AND b.remaining_weight_kg > 0.001))"
+        : '';
+    final rows = await db.rawQuery('''
+      SELECT b.*, v.name AS vendor_name, v.area AS vendor_area
+      FROM fruit_batches b
+      INNER JOIN vendors v ON v.id = b.vendor_id
+      $whereClause
+      ORDER BY b.received_at DESC, b.id DESC
+    ''');
+    return rows.map(FruitBatch.fromMap).toList();
+  }
+
+  Future<List<FruitBatch>> getBatchesForVendor(int vendorId) async {
+    final db = await database;
+    final rows = await db.rawQuery('''
+      SELECT b.*, v.name AS vendor_name, v.area AS vendor_area
+      FROM fruit_batches b
+      INNER JOIN vendors v ON v.id = b.vendor_id
+      WHERE b.vendor_id = ?
+      ORDER BY b.received_at DESC, b.id DESC
+    ''', [vendorId]);
+    return rows.map(FruitBatch.fromMap).toList();
+  }
+
+  Future<int> insertBatch(FruitBatch batch) async {
+    final db = await database;
+    return db.insert('fruit_batches', batch.toMap());
+  }
+
+  Future<int> updateBatch(FruitBatch batch) async {
+    final db = await database;
+    return db.update(
+      'fruit_batches',
+      batch.toMap(),
+      where: 'id = ?',
+      whereArgs: [batch.id],
+    );
+  }
+
+  Future<void> closeBatch(int batchId) async {
+    final db = await database;
+    await db.update(
+      'fruit_batches',
+      {'is_closed': 1},
+      where: 'id = ?',
+      whereArgs: [batchId],
+    );
+  }
+
+  // -------------------- CUSTOMERS --------------------
+
+  Future<List<Customer>> getCustomers() async {
+    final db = await database;
+    final rows =
+        await db.query('customers', orderBy: 'name COLLATE NOCASE ASC');
+    return rows.map(Customer.fromMap).toList();
+  }
+
+  Future<Customer?> getCustomerById(int id) async {
+    final db = await database;
+    final rows = await db.query('customers', where: 'id = ?', whereArgs: [id]);
+    if (rows.isEmpty) return null;
+    return Customer.fromMap(rows.first);
+  }
+
+  Future<int> insertCustomer(Customer customer) async {
+    final db = await database;
+    return db.insert('customers', customer.toMap());
+  }
+
+  Future<int> updateCustomer(Customer customer) async {
+    final db = await database;
+    return db.update(
+      'customers',
+      customer.toMap(),
+      where: 'id = ?',
+      whereArgs: [customer.id],
+    );
+  }
+
+  // -------------------- POS SALES --------------------
+
+  Future<String> generateNextInvoiceNo() async {
+    final db = await database;
+    final rows = await db.rawQuery('SELECT MAX(id) AS max_id FROM sales');
+    final maxId = (rows.first['max_id'] as num?)?.toInt() ?? 0;
+    return '#INV-${10001 + maxId}';
+  }
+
+  Future<Sale> createSale(Sale sale) async {
+    final db = await database;
+    return db.transaction((txn) async {
+      for (final item in sale.items) {
+        final batchRows = await txn.query(
+          'fruit_batches',
+          where: 'id = ?',
+          whereArgs: [item.batchId],
+        );
+        if (batchRows.isEmpty) {
+          throw StateError('Batch ${item.batchCode} not found.');
+        }
+        final stockUnit =
+            StockUnit.fromDb(batchRows.first['stock_unit'] as String?);
+        final remainingKg =
+            (batchRows.first['remaining_weight_kg'] as num).toDouble();
+        final remainingCrates =
+            (batchRows.first['remaining_crates'] as num).toInt();
+
+        if (stockUnit == StockUnit.boxes) {
+          if (item.crates <= 0 || item.crates > remainingCrates) {
+            throw StateError(
+                'Insufficient stock in ${item.batchCode}: available $remainingCrates Boxes');
+          }
+          final newCrates = (remainingCrates - item.crates).clamp(0, remainingCrates);
+          final isSoldOut = newCrates <= 0;
+          await txn.update(
+            'fruit_batches',
+            {
+              'remaining_crates': newCrates,
+              'remaining_weight_kg': 0.0,
+              'is_closed': isSoldOut ? 1 : 0,
+            },
+            where: 'id = ?',
+            whereArgs: [item.batchId],
+          );
+        } else {
+          if (item.weightKg > remainingKg + 0.001) {
+            throw StateError(
+                'Insufficient stock in ${item.batchCode}: available ${remainingKg.toStringAsFixed(2)} Kg');
+          }
+
+          final newWeight =
+              (remainingKg - item.weightKg).clamp(0.0, double.infinity);
+          final isSoldOut = newWeight <= 0.001;
+          final newCrates = isSoldOut
+              ? 0
+              : (remainingCrates - item.crates).clamp(0, remainingCrates);
+
+          await txn.update(
+            'fruit_batches',
+            {
+              'remaining_weight_kg': isSoldOut ? 0.0 : newWeight,
+              'remaining_crates': newCrates,
+              'is_closed': isSoldOut ? 1 : 0,
+            },
+            where: 'id = ?',
+            whereArgs: [item.batchId],
+          );
+        }
+      }
+
+      final saleId = await txn.insert('sales', sale.toMap());
+
+      final savedItems = <SaleItem>[];
+      for (final item in sale.items) {
+        final itemWithSale = item.copyWith(saleId: saleId);
+        final itemId = await txn.insert('sale_items', itemWithSale.toMap());
+        savedItems.add(itemWithSale.copyWith(id: itemId));
+      }
+
+      if (sale.customerId != null && sale.balanceAmount > 0) {
+        await txn.rawUpdate(
+          'UPDATE customers SET outstanding_balance = outstanding_balance + ? WHERE id = ?',
+          [sale.balanceAmount, sale.customerId],
+        );
+      }
+
+      return Sale(
+        id: saleId,
+        invoiceNo: sale.invoiceNo,
+        customerId: sale.customerId,
+        customerName: sale.customerName,
+        paymentMode: sale.paymentMode,
+        laborCharge: sale.laborCharge,
+        transportCharge: sale.transportCharge,
+        totalAmount: sale.totalAmount,
+        paidAmount: sale.paidAmount,
+        balanceAmount: sale.balanceAmount,
+        commissionTotal: sale.commissionTotal,
+        notes: sale.notes,
+        createdAt: sale.createdAt,
+        items: savedItems,
+      );
+    });
+  }
+
+  Future<List<Sale>> getSales({int limit = 100}) async {
+    final db = await database;
+    final saleRows = await db.query(
+      'sales',
+      orderBy: 'created_at DESC, id DESC',
+      limit: limit,
+    );
+    if (saleRows.isEmpty) return [];
+
+    final sales = <Sale>[];
+    for (final row in saleRows) {
+      final saleId = row['id'] as int;
+      final itemRows = await db.rawQuery('''
+        SELECT si.*, v.name AS vendor_name
+        FROM sale_items si
+        LEFT JOIN vendors v ON v.id = si.vendor_id
+        WHERE si.sale_id = ?
+      ''', [saleId]);
+      final items = itemRows.map(SaleItem.fromMap).toList();
+      sales.add(Sale.fromMap(row, items: items));
+    }
+    return sales;
+  }
+
+  Future<List<Sale>> getSalesForCustomer(int customerId) async {
+    final db = await database;
+    final saleRows = await db.query(
+      'sales',
+      where: 'customer_id = ?',
+      whereArgs: [customerId],
+      orderBy: 'created_at DESC, id DESC',
+    );
+    final sales = <Sale>[];
+    for (final row in saleRows) {
+      final saleId = row['id'] as int;
+      final itemRows = await db.rawQuery('''
+        SELECT si.*, v.name AS vendor_name
+        FROM sale_items si
+        LEFT JOIN vendors v ON v.id = si.vendor_id
+        WHERE si.sale_id = ?
+      ''', [saleId]);
+      sales.add(
+          Sale.fromMap(row, items: itemRows.map(SaleItem.fromMap).toList()));
+    }
+    return sales;
+  }
+
+  // -------------------- SALE RETURNS --------------------
+
+  Future<String> generateNextReturnNo() async {
+    final db = await database;
+    final rows =
+        await db.rawQuery('SELECT MAX(id) AS max_id FROM sale_returns');
+    final maxId = (rows.first['max_id'] as num?)?.toInt() ?? 0;
+    return '#RET-${1001 + maxId}';
+  }
+
+  Future<double> getReturnedWeightForItem(int saleItemId) async {
+    final db = await database;
+    final rows = await db.rawQuery(
+      'SELECT COALESCE(SUM(weight_kg), 0) AS returned_kg FROM sale_returns WHERE sale_item_id = ?',
+      [saleItemId],
+    );
+    return (rows.first['returned_kg'] as num).toDouble();
+  }
+
+  Future<int> getReturnedCratesForItem(int saleItemId) async {
+    final db = await database;
+    final rows = await db.rawQuery(
+      'SELECT COALESCE(SUM(crates), 0) AS returned_crates FROM sale_returns WHERE sale_item_id = ?',
+      [saleItemId],
+    );
+    return (rows.first['returned_crates'] as num).toInt();
+  }
+
+  Future<SaleReturn> createSaleReturn({
+    required Sale sale,
+    required SaleItem item,
+    required double weightKg,
+    required int crates,
+    required ReturnRefundMode refundMode,
+    required bool restockBatch,
+    required double commissionPercent,
+    String reason = '',
+  }) async {
+    final db = await database;
+    final returnNo = await generateNextReturnNo();
+    final isPricedByBox = item.pricedByBox;
+
+    return db.transaction((txn) async {
+      final retRows = await txn.rawQuery(
+        'SELECT COALESCE(SUM(weight_kg), 0) AS returned_kg, COALESCE(SUM(crates), 0) AS returned_crates FROM sale_returns WHERE sale_item_id = ?',
+        [item.id],
+      );
+      final alreadyReturnedKg = (retRows.first['returned_kg'] as num).toDouble();
+      final alreadyReturnedCrates =
+          (retRows.first['returned_crates'] as num).toInt();
+
+      final double returnAmount;
+      if (isPricedByBox) {
+        final maxBoxes = item.crates - alreadyReturnedCrates;
+        if (crates <= 0 || crates > maxBoxes) {
+          throw StateError(
+              'Return boxes exceed returnable quantity ($maxBoxes Boxes available).');
+        }
+        returnAmount =
+            double.parse((crates * item.unitPrice).toStringAsFixed(2));
+      } else {
+        final maxReturnable = item.weightKg - alreadyReturnedKg;
+        if (weightKg <= 0 || weightKg > maxReturnable + 0.001) {
+          throw StateError(
+              'Return weight exceeds returnable quantity (${maxReturnable.toStringAsFixed(2)} Kg available).');
+        }
+        returnAmount =
+            double.parse((weightKg * item.unitPrice).toStringAsFixed(2));
+      }
+
+      final commissionReversed = double.parse(
+          (returnAmount * (commissionPercent / 100.0)).toStringAsFixed(2));
+      final vendorDeducted =
+          double.parse((returnAmount - commissionReversed).toStringAsFixed(2));
+
+      final saleReturn = SaleReturn(
+        returnNo: returnNo,
+        saleId: sale.id!,
+        invoiceNo: sale.invoiceNo,
+        saleItemId: item.id!,
+        batchId: item.batchId,
+        batchCode: item.batchCode,
+        vendorId: item.vendorId,
+        vendorName: item.vendorName,
+        customerId: sale.customerId,
+        customerName: sale.customerName,
+        fruitName: item.fruitName,
+        weightKg: weightKg,
+        crates: crates,
+        unitPrice: item.unitPrice,
+        returnAmount: returnAmount,
+        commissionReversed: commissionReversed,
+        vendorDeducted: vendorDeducted,
+        refundMode: refundMode,
+        restockBatch: restockBatch,
+        reason: reason.trim(),
+        createdAt: DateTime.now(),
+      );
+
+      final id = await txn.insert('sale_returns', saleReturn.toMap());
+
+      if (restockBatch) {
+        final batchRows = await txn.query(
+          'fruit_batches',
+          columns: ['stock_unit'],
+          where: 'id = ?',
+          whereArgs: [item.batchId],
+        );
+        final stockUnit = batchRows.isNotEmpty
+            ? StockUnit.fromDb(batchRows.first['stock_unit'] as String?)
+            : StockUnit.kg;
+
+        if (stockUnit == StockUnit.boxes) {
+          if (crates > 0) {
+            await txn.rawUpdate(
+              '''
+              UPDATE fruit_batches
+              SET remaining_crates = remaining_crates + ?,
+                  is_closed = 0
+              WHERE id = ?
+              ''',
+              [crates, item.batchId],
+            );
+          }
+        } else {
+          if (weightKg > 0) {
+            await txn.rawUpdate(
+              '''
+              UPDATE fruit_batches
+              SET remaining_weight_kg = remaining_weight_kg + ?,
+                  remaining_crates = remaining_crates + ?,
+                  is_closed = 0
+              WHERE id = ?
+              ''',
+              [weightKg, crates, item.batchId],
+            );
+          }
+        }
+      }
+
+      if (refundMode == ReturnRefundMode.reduceCredit &&
+          sale.customerId != null) {
+        final custRows = await txn.query(
+          'customers',
+          where: 'id = ?',
+          whereArgs: [sale.customerId],
+        );
+        if (custRows.isNotEmpty) {
+          final currentBal =
+              (custRows.first['outstanding_balance'] as num).toDouble();
+          final newBal =
+              (currentBal - returnAmount).clamp(0.0, double.infinity);
+          await txn.update(
+            'customers',
+            {'outstanding_balance': newBal},
+            where: 'id = ?',
+            whereArgs: [sale.customerId],
+          );
+        }
+      }
+
+      return SaleReturn(
+        id: id,
+        returnNo: saleReturn.returnNo,
+        saleId: saleReturn.saleId,
+        invoiceNo: saleReturn.invoiceNo,
+        saleItemId: saleReturn.saleItemId,
+        batchId: saleReturn.batchId,
+        batchCode: saleReturn.batchCode,
+        vendorId: saleReturn.vendorId,
+        vendorName: saleReturn.vendorName,
+        customerId: saleReturn.customerId,
+        customerName: saleReturn.customerName,
+        fruitName: saleReturn.fruitName,
+        weightKg: saleReturn.weightKg,
+        crates: saleReturn.crates,
+        unitPrice: saleReturn.unitPrice,
+        returnAmount: saleReturn.returnAmount,
+        commissionReversed: saleReturn.commissionReversed,
+        vendorDeducted: saleReturn.vendorDeducted,
+        refundMode: saleReturn.refundMode,
+        restockBatch: saleReturn.restockBatch,
+        reason: saleReturn.reason,
+        createdAt: saleReturn.createdAt,
+      );
+    });
+  }
+
+  Future<List<SaleReturn>> getSaleReturns({int? saleId, int limit = 100}) async {
+    final db = await database;
+    final where = saleId != null ? 'WHERE sr.sale_id = ?' : '';
+    final args = saleId != null ? [saleId] : <Object?>[];
+    final rows = await db.rawQuery('''
+      SELECT sr.*, v.name AS vendor_name
+      FROM sale_returns sr
+      LEFT JOIN vendors v ON v.id = sr.vendor_id
+      $where
+      ORDER BY sr.created_at DESC, sr.id DESC
+      LIMIT $limit
+    ''', args);
+    return rows.map(SaleReturn.fromMap).toList();
+  }
+
+  // -------------------- CREDIT PAYMENTS --------------------
+
+  Future<String> generateNextLaborVoucherNo() async {
+    final db = await database;
+    final rows =
+        await db.rawQuery('SELECT MAX(id) AS max_id FROM labor_payments');
+    final maxId = (rows.first['max_id'] as num?)?.toInt() ?? 0;
+    return '#LB-${1001 + maxId}';
+  }
+
+  Future<LaborPayment> insertLaborPayment({
+    required String workerName,
+    required double amount,
+    String notes = '',
+  }) async {
+    final db = await database;
+    final voucherNo = await generateNextLaborVoucherNo();
+    final payment = LaborPayment(
+      voucherNo: voucherNo,
+      workerName: workerName.trim(),
+      amount: amount,
+      notes: notes.trim(),
+      paidAt: DateTime.now(),
+    );
+    final id = await db.insert('labor_payments', payment.toMap());
+    return LaborPayment(
+      id: id,
+      voucherNo: payment.voucherNo,
+      workerName: payment.workerName,
+      amount: payment.amount,
+      notes: payment.notes,
+      paidAt: payment.paidAt,
+    );
+  }
+
+  Future<List<LaborPayment>> getLaborPayments({int limit = 50}) async {
+    final db = await database;
+    final rows = await db.query(
+      'labor_payments',
+      orderBy: 'paid_at DESC, id DESC',
+      limit: limit,
+    );
+    return rows.map(LaborPayment.fromMap).toList();
+  }
+
+  Future<String> generateNextCreditReceiptNo() async {
+    final db = await database;
+    final rows =
+        await db.rawQuery('SELECT MAX(id) AS max_id FROM credit_payments');
+    final maxId = (rows.first['max_id'] as num?)?.toInt() ?? 0;
+    return '#CR-${1001 + maxId}';
+  }
+
+  Future<CreditPayment> recordCreditPayment({
+    required Customer customer,
+    required double amount,
+    String notes = '',
+  }) async {
+    final db = await database;
+    final receiptNo = await generateNextCreditReceiptNo();
+    return db.transaction((txn) async {
+      final custRows = await txn.query(
+        'customers',
+        where: 'id = ?',
+        whereArgs: [customer.id],
+      );
+      final currentBalance =
+          (custRows.first['outstanding_balance'] as num).toDouble();
+      final remaining = (currentBalance - amount).clamp(0.0, double.infinity);
+
+      final payment = CreditPayment(
+        receiptNo: receiptNo,
+        customerId: customer.id!,
+        customerName: customer.displayLabel,
+        amount: amount,
+        previousBalance: currentBalance,
+        remainingBalance: remaining,
+        notes: notes,
+        paidAt: DateTime.now(),
+      );
+
+      final id = await txn.insert('credit_payments', payment.toMap());
+      await txn.update(
+        'customers',
+        {'outstanding_balance': remaining},
+        where: 'id = ?',
+        whereArgs: [customer.id],
+      );
+
+      return CreditPayment(
+        id: id,
+        receiptNo: payment.receiptNo,
+        customerId: payment.customerId,
+        customerName: payment.customerName,
+        amount: payment.amount,
+        previousBalance: payment.previousBalance,
+        remainingBalance: payment.remainingBalance,
+        notes: payment.notes,
+        paidAt: payment.paidAt,
+      );
+    });
+  }
+
+  Future<List<CreditPayment>> getCreditPayments({int? customerId}) async {
+    final db = await database;
+    final where = customerId != null ? 'WHERE cp.customer_id = ?' : '';
+    final args = customerId != null ? [customerId] : <Object?>[];
+    final rows = await db.rawQuery('''
+      SELECT cp.*, c.name AS customer_name
+      FROM credit_payments cp
+      INNER JOIN customers c ON c.id = cp.customer_id
+      $where
+      ORDER BY cp.paid_at DESC, cp.id DESC
+    ''', args);
+    return rows.map(CreditPayment.fromMap).toList();
+  }
+
+  // -------------------- VENDOR SETTLEMENTS --------------------
+
+  Future<List<VendorUnsettledSummary>> getVendorUnsettledSummaries() async {
+    final db = await database;
+    final vendors = await getVendors();
+    final summaries = <VendorUnsettledSummary>[];
+
+    for (final vendor in vendors) {
+      final itemRows = await db.rawQuery('''
+        SELECT
+          COALESCE(SUM(line_total), 0) AS gross_sales,
+          COALESCE(SUM(commission_amount), 0) AS commission_amount,
+          COALESCE(SUM(vendor_amount), 0) AS vendor_amount,
+          COUNT(*) AS item_count
+        FROM sale_items
+        WHERE vendor_id = ? AND settlement_id IS NULL
+      ''', [vendor.id]);
+
+      final retRows = await db.rawQuery('''
+        SELECT
+          COALESCE(SUM(return_amount), 0) AS return_amount,
+          COALESCE(SUM(commission_reversed), 0) AS commission_reversed,
+          COALESCE(SUM(vendor_deducted), 0) AS vendor_deducted
+        FROM sale_returns
+        WHERE vendor_id = ? AND settlement_id IS NULL
+      ''', [vendor.id]);
+
+      final stockRows = await db.rawQuery('''
+        SELECT
+          COALESCE(SUM(CASE WHEN stock_unit != 'boxes' THEN remaining_weight_kg ELSE 0 END), 0) AS rem_kg,
+          COALESCE(SUM(CASE WHEN stock_unit = 'boxes' THEN remaining_crates ELSE 0 END), 0) AS rem_boxes
+        FROM fruit_batches
+        WHERE vendor_id = ? AND is_closed = 0
+      ''', [vendor.id]);
+
+      final row = itemRows.first;
+      final rRow = retRows.first;
+
+      final gross = ((row['gross_sales'] as num).toDouble() -
+              (rRow['return_amount'] as num).toDouble())
+          .clamp(0.0, double.infinity);
+      final comm = ((row['commission_amount'] as num).toDouble() -
+              (rRow['commission_reversed'] as num).toDouble())
+          .clamp(0.0, double.infinity);
+      final payable = ((row['vendor_amount'] as num).toDouble() -
+              (rRow['vendor_deducted'] as num).toDouble())
+          .clamp(0.0, double.infinity);
+
+      summaries.add(VendorUnsettledSummary(
+        vendor: vendor,
+        unsettledGrossSales: gross,
+        unsettledCommission: comm,
+        unsettledPayable: payable,
+        remainingStockKg: (stockRows.first['rem_kg'] as num).toDouble(),
+        remainingStockBoxes: (stockRows.first['rem_boxes'] as num).toInt(),
+        unsettledItemCount: (row['item_count'] as num).toInt(),
+      ));
+    }
+    return summaries;
+  }
+
+  Future<String> generateNextSettlementNo() async {
+    final db = await database;
+    final rows =
+        await db.rawQuery('SELECT MAX(id) AS max_id FROM vendor_settlements');
+    final maxId = (rows.first['max_id'] as num?)?.toInt() ?? 0;
+    return '#VS-${1001 + maxId}';
+  }
+
+  Future<VendorSettlement> settleVendor({
+    required Vendor vendor,
+    FruitBatch? batch,
+    required double laborCharge,
+    required double transportCharge,
+    String notes = '',
+  }) async {
+    final db = await database;
+    final settlementNo = await generateNextSettlementNo();
+
+    return db.transaction((txn) async {
+      final batchClause = batch != null ? 'AND batch_id = ?' : '';
+      final args = batch != null ? [vendor.id, batch.id] : [vendor.id];
+
+      final rows = await txn.rawQuery('''
+        SELECT si.*, v.name AS vendor_name
+        FROM sale_items si
+        LEFT JOIN vendors v ON v.id = si.vendor_id
+        WHERE si.vendor_id = ? AND si.settlement_id IS NULL $batchClause
+        ORDER BY si.id ASC
+      ''', args);
+
+      if (rows.isEmpty) {
+        throw StateError('No unsettled sales found for this vendor.');
+      }
+
+      final retRows = await txn.rawQuery('''
+        SELECT sr.*, v.name AS vendor_name
+        FROM sale_returns sr
+        LEFT JOIN vendors v ON v.id = sr.vendor_id
+        WHERE sr.vendor_id = ? AND sr.settlement_id IS NULL $batchClause
+        ORDER BY sr.id ASC
+      ''', args);
+
+      double gross = 0;
+      double commission = 0;
+      double vendorShare = 0;
+      final itemIds = <int>[];
+      final returnIds = <int>[];
+      final settledItems = <SaleItem>[];
+      final settledReturns = <SaleReturn>[];
+
+      for (final r in rows) {
+        final si = SaleItem.fromMap(r);
+        settledItems.add(si);
+        itemIds.add(si.id!);
+        gross += si.lineTotal;
+        commission += si.commissionAmount;
+        vendorShare += si.vendorAmount;
+      }
+
+      for (final rr in retRows) {
+        final sr = SaleReturn.fromMap(rr);
+        settledReturns.add(sr);
+        returnIds.add(sr.id!);
+        gross -= sr.returnAmount;
+        commission -= sr.commissionReversed;
+        vendorShare -= sr.vendorDeducted;
+      }
+
+      gross = gross.clamp(0.0, double.infinity);
+      commission = commission.clamp(0.0, double.infinity);
+      final netPayable = (vendorShare - laborCharge - transportCharge)
+          .clamp(0.0, double.infinity);
+
+      final settlement = VendorSettlement(
+        settlementNo: settlementNo,
+        vendorId: vendor.id!,
+        vendorName: vendor.name,
+        batchId: batch?.id,
+        batchCode: batch?.batchCode,
+        grossSales: gross,
+        commissionAmount: commission,
+        laborCharge: laborCharge,
+        transportCharge: transportCharge,
+        netPayable: netPayable,
+        notes: notes,
+        settledAt: DateTime.now(),
+      );
+
+      final settlementId =
+          await txn.insert('vendor_settlements', settlement.toMap());
+
+      final placeholders = List.filled(itemIds.length, '?').join(',');
+      await txn.rawUpdate(
+        'UPDATE sale_items SET settlement_id = ? WHERE id IN ($placeholders)',
+        [settlementId, ...itemIds],
+      );
+
+      if (returnIds.isNotEmpty) {
+        final retPlaceholders = List.filled(returnIds.length, '?').join(',');
+        await txn.rawUpdate(
+          'UPDATE sale_returns SET settlement_id = ? WHERE id IN ($retPlaceholders)',
+          [settlementId, ...returnIds],
+        );
+      }
+
+      return VendorSettlement(
+        id: settlementId,
+        settlementNo: settlement.settlementNo,
+        vendorId: settlement.vendorId,
+        vendorName: settlement.vendorName,
+        batchId: settlement.batchId,
+        batchCode: settlement.batchCode,
+        grossSales: settlement.grossSales,
+        commissionAmount: settlement.commissionAmount,
+        laborCharge: settlement.laborCharge,
+        transportCharge: settlement.transportCharge,
+        netPayable: settlement.netPayable,
+        notes: settlement.notes,
+        settledAt: settlement.settledAt,
+        items: settledItems,
+        returns: settledReturns,
+      );
+    });
+  }
+
+  Future<List<VendorSettlement>> getVendorSettlements({int? vendorId}) async {
+    final db = await database;
+    final where = vendorId != null ? 'WHERE vs.vendor_id = ?' : '';
+    final args = vendorId != null ? [vendorId] : <Object?>[];
+    final rows = await db.rawQuery('''
+      SELECT vs.*, v.name AS vendor_name, fb.batch_code AS batch_code
+      FROM vendor_settlements vs
+      INNER JOIN vendors v ON v.id = vs.vendor_id
+      LEFT JOIN fruit_batches fb ON fb.id = vs.batch_id
+      $where
+      ORDER BY vs.settled_at DESC, vs.id DESC
+    ''', args);
+
+    final result = <VendorSettlement>[];
+    for (final row in rows) {
+      final stId = row['id'] as int;
+      final itemRows = await db.rawQuery('''
+        SELECT si.*, v.name AS vendor_name
+        FROM sale_items si
+        LEFT JOIN vendors v ON v.id = si.vendor_id
+        WHERE si.settlement_id = ?
+        ORDER BY si.id ASC
+      ''', [stId]);
+      final retRows = await db.rawQuery('''
+        SELECT sr.*, v.name AS vendor_name
+        FROM sale_returns sr
+        LEFT JOIN vendors v ON v.id = sr.vendor_id
+        WHERE sr.settlement_id = ?
+        ORDER BY sr.id ASC
+      ''', [stId]);
+      result.add(VendorSettlement.fromMap(
+        row,
+        items: itemRows.map(SaleItem.fromMap).toList(),
+        returns: retRows.map(SaleReturn.fromMap).toList(),
+      ));
+    }
+    return result;
+  }
+
+  // -------------------- REPORTS & ANALYTICS --------------------
+
+  Future<DailyReportSummary> getDailySummary(DateTime date) async {
+    final db = await database;
+    final start = DateTime(date.year, date.month, date.day);
+    final end = start.add(const Duration(days: 1));
+    final startIso = start.toIso8601String();
+    final endIso = end.toIso8601String();
+
+    final salesRows = await db.rawQuery('''
+      SELECT
+        COUNT(*) AS cnt,
+        COALESCE(SUM(total_amount), 0) AS total_sales,
+        COALESCE(SUM(CASE WHEN payment_mode = 'cash' THEN paid_amount ELSE 0 END), 0) AS cash_sales,
+        COALESCE(SUM(CASE WHEN payment_mode = 'partial' THEN paid_amount ELSE 0 END), 0) AS partial_cash,
+        COALESCE(SUM(balance_amount), 0) AS credit_given,
+        COALESCE(SUM(commission_total), 0) AS commission_total
+      FROM sales
+      WHERE created_at >= ? AND created_at < ?
+    ''', [startIso, endIso]);
+
+    final creditRows = await db.rawQuery('''
+      SELECT COALESCE(SUM(amount), 0) AS collected
+      FROM credit_payments
+      WHERE paid_at >= ? AND paid_at < ?
+    ''', [startIso, endIso]);
+
+    final returnRows = await db.rawQuery('''
+      SELECT
+        COALESCE(SUM(return_amount), 0) AS total_returns,
+        COALESCE(SUM(commission_reversed), 0) AS comm_reversed,
+        COALESCE(SUM(CASE WHEN refund_mode = 'cash' THEN return_amount ELSE 0 END), 0) AS cash_refunds
+      FROM sale_returns
+      WHERE created_at >= ? AND created_at < ?
+    ''', [startIso, endIso]);
+
+    final laborRows = await db.rawQuery('''
+      SELECT COALESCE(SUM(amount), 0) AS labor_paid
+      FROM labor_payments
+      WHERE paid_at >= ? AND paid_at < ?
+    ''', [startIso, endIso]);
+
+    final r = salesRows.first;
+    final ret = returnRows.first;
+    final totalReturns = (ret['total_returns'] as num).toDouble();
+    final commReversed = (ret['comm_reversed'] as num).toDouble();
+    final cashRefunds = (ret['cash_refunds'] as num).toDouble();
+    final laborPaid = (laborRows.first['labor_paid'] as num).toDouble();
+
+    return DailyReportSummary(
+      date: start,
+      totalSales: ((r['total_sales'] as num).toDouble() - totalReturns)
+          .clamp(0.0, double.infinity),
+      cashSales: (r['cash_sales'] as num).toDouble(),
+      partialCashCollected: (r['partial_cash'] as num).toDouble(),
+      creditGiven: (r['credit_given'] as num).toDouble(),
+      creditPaymentsCollected:
+          (creditRows.first['collected'] as num).toDouble(),
+      totalCommission: ((r['commission_total'] as num).toDouble() - commReversed)
+          .clamp(0.0, double.infinity),
+      totalReturns: totalReturns,
+      cashRefunds: cashRefunds,
+      laborPaymentsTotal: laborPaid,
+      invoiceCount: (r['cnt'] as num).toInt(),
+    );
+  }
+
+  Future<List<Map<String, dynamic>>> getCommissionBreakdownForDate(
+      DateTime date) async {
+    final db = await database;
+    final start = DateTime(date.year, date.month, date.day);
+    final end = start.add(const Duration(days: 1));
+    return db.rawQuery('''
+      SELECT
+        si.batch_code,
+        si.fruit_name,
+        v.name AS vendor_name,
+        SUM(si.weight_kg) AS total_kg,
+        SUM(si.line_total) AS gross_sales,
+        SUM(si.commission_amount) AS commission_amount,
+        SUM(si.vendor_amount) AS vendor_amount
+      FROM sale_items si
+      INNER JOIN sales s ON s.id = si.sale_id
+      INNER JOIN vendors v ON v.id = si.vendor_id
+      WHERE s.created_at >= ? AND s.created_at < ?
+      GROUP BY si.batch_id, si.batch_code, si.fruit_name, v.name
+      ORDER BY gross_sales DESC
+    ''', [start.toIso8601String(), end.toIso8601String()]);
+  }
+
+  Future<double> getTotalCustomerOutstanding() async {
+    final db = await database;
+    final rows = await db.rawQuery(
+        'SELECT COALESCE(SUM(outstanding_balance), 0) AS total FROM customers');
+    return (rows.first['total'] as num).toDouble();
+  }
+
+  // -------------------- JSON BACKUP EXPORT / IMPORT --------------------
+
+  Future<Map<String, dynamic>> exportDatabaseToMap() async {
+    final db = await database;
+    final tables = [
+      'fruit_catalog',
+      'vendors',
+      'fruit_batches',
+      'customers',
+      'sales',
+      'vendor_settlements',
+      'sale_items',
+      'sale_returns',
+      'credit_payments',
+      'labor_payments',
+    ];
+    final data = <String, dynamic>{
+      'schema_version': _dbVersion,
+      'exported_at': DateTime.now().toIso8601String(),
+    };
+    for (final table in tables) {
+      data[table] = await db.query(table);
+    }
+    return data;
+  }
+
+  Future<void> importDatabaseFromMap(Map<String, dynamic> data) async {
+    final db = await database;
+    final insertOrder = [
+      'fruit_catalog',
+      'vendors',
+      'fruit_batches',
+      'customers',
+      'sales',
+      'vendor_settlements',
+      'sale_items',
+      'sale_returns',
+      'credit_payments',
+      'labor_payments',
+    ];
+    final deleteOrder = insertOrder.reversed.toList();
+
+    await db.transaction((txn) async {
+      for (final table in deleteOrder) {
+        await txn.delete(table);
+      }
+      for (final table in insertOrder) {
+        final rows = data[table];
+        if (rows is List) {
+          for (final item in rows) {
+            if (item is Map<String, dynamic>) {
+              await txn.insert(table, item);
+            } else if (item is Map) {
+              await txn.insert(table, Map<String, dynamic>.from(item));
+            }
+          }
+        }
+      }
+      // If restoring an older backup without fruit_catalog, re-seed default fruits
+      final fruitCountRows =
+          await txn.rawQuery('SELECT COUNT(*) AS cnt FROM fruit_catalog');
+      final fruitCount = (fruitCountRows.first['cnt'] as num?)?.toInt() ?? 0;
+      if (fruitCount == 0) {
+        final now = DateTime.now().toIso8601String();
+        for (final raw in FruitBatch.commonFruitSuggestions) {
+          final parsed = FruitCatalogItem.fromMap({
+            'name': raw,
+            'created_at': now,
+          });
+          await txn.insert(
+            'fruit_catalog',
+            {
+              'name': parsed.name,
+              'name_si': parsed.nameSi,
+              'name_en': parsed.nameEn,
+              'created_at': now,
+            },
+            conflictAlgorithm: ConflictAlgorithm.ignore,
+          );
+        }
+      }
+    });
+  }
+}

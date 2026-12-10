@@ -1,0 +1,221 @@
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../l10n/app_strings.dart';
+import '../models/shop_settings.dart';
+
+class SettingsService {
+  static const _kShopNameSi = 'shop_name_si';
+  static const _kShopNameEn = 'shop_name_en';
+  static const _kAddress = 'shop_address';
+  static const _kLegacyPhone = 'shop_phone';
+  static const _kPhones = 'shop_phones';
+  static const _kCommission = 'commission_percent';
+  static const _kCompanyLogo = 'company_logo_path';
+  static const _kThermalHeader = 'thermal_header_path';
+  static const _kThermalLogoScale = 'thermal_logo_scale';
+  static const _kShowShopDetailsOnBill = 'show_shop_details_on_bill';
+  static const _kFooterSi = 'receipt_footer_si';
+  static const _kFooterEn = 'receipt_footer_en';
+  static const _kFooterFontSize = 'footer_font_size';
+  static const _kFooterBold = 'footer_bold';
+  static const _kFooterItalic = 'footer_italic';
+  static const _kFooterUnderline = 'footer_underline';
+  static const _kPrinterType = 'printer_type';
+  static const _kPrinterIp = 'printer_ip';
+  static const _kPrinterPort = 'printer_port';
+  static const _kBtName = 'bluetooth_printer_name';
+  static const _kBtAddress = 'bluetooth_printer_address';
+  static const _kPaperWidth = 'paper_width_mm';
+  static const _kPrintContrast = 'print_contrast';
+  static const _kLanguage = 'app_language';
+  static const _kAppLockEnabled = 'app_lock_enabled';
+  static const _kAppLockPin = 'app_lock_pin';
+  static const _kLockOnBackground = 'lock_on_background';
+  static const _kDarkMode = 'dark_mode';
+  static const _kAutoRefreshSeconds = 'auto_refresh_seconds';
+  static const _kSetupCompleted = 'setup_completed';
+  static const _kSignedInPhone = 'signed_in_phone';
+  static const _kPhoneSignInCompleted = 'phone_sign_in_completed';
+  static const _kLicenseKey = 'license_key';
+  static const _kFirebaseAutoSync = 'firebase_auto_sync_enabled';
+  static const _kLastFirebaseSyncAt = 'last_firebase_sync_at';
+  static const _kLastDriveBackupAt = 'last_google_drive_backup_at';
+
+  Future<ShopSettings> loadSettings() async {
+    final prefs = await SharedPreferences.getInstance();
+    final logoPath = prefs.getString(_kCompanyLogo);
+    final headerPath = prefs.getString(_kThermalHeader);
+
+    List<String> phones = prefs.getStringList(_kPhones) ?? [];
+    if (phones.isEmpty) {
+      final legacy = prefs.getString(_kLegacyPhone);
+      if (legacy != null && legacy.trim().isNotEmpty) {
+        phones = [legacy.trim()];
+      } else {
+        phones = ['077 123 4567'];
+      }
+    }
+
+    final rawScale = prefs.getInt(_kThermalLogoScale) ?? 100;
+    final logoScale =
+        (rawScale == 50 || rawScale == 75 || rawScale == 100) ? rawScale : 100;
+
+    // On brand-new installs (no saved shop name yet), show the Pre-Setup wizard.
+    // On upgrades from earlier versions that already saved settings, treat setup as completed.
+    final bool setupCompleted =
+        prefs.getBool(_kSetupCompleted) ?? prefs.containsKey(_kShopNameSi);
+
+    return ShopSettings(
+      shopNameSi: prefs.getString(_kShopNameSi) ?? 'ලංකා පළතුරු හෝල්සේල්',
+      shopNameEn: prefs.getString(_kShopNameEn) ?? 'Lanka Fruit Wholesale',
+      address: prefs.getString(_kAddress) ?? 'Dambulla Dedicated Economic Centre',
+      phones: phones,
+      commissionPercent: prefs.getDouble(_kCommission) ?? 10.0,
+      companyLogoPath:
+          logoPath != null && File(logoPath).existsSync() ? logoPath : null,
+      thermalHeaderPath:
+          headerPath != null && File(headerPath).existsSync() ? headerPath : null,
+      thermalLogoScale: logoScale,
+      showShopDetailsOnBill: prefs.getBool(_kShowShopDetailsOnBill) ?? true,
+      receiptFooterSi:
+          prefs.getString(_kFooterSi) ?? 'ස්තූතියි! නැවත එන්න.',
+      receiptFooterEn:
+          prefs.getString(_kFooterEn) ?? 'Thank you! Come again.',
+      footerFontSize:
+          (prefs.getDouble(_kFooterFontSize) ?? 20.0).clamp(12.0, 30.0),
+      footerBold: prefs.getBool(_kFooterBold) ?? true,
+      footerItalic: prefs.getBool(_kFooterItalic) ?? false,
+      footerUnderline: prefs.getBool(_kFooterUnderline) ?? false,
+      printerType:
+          PrinterConnectionType.fromDb(prefs.getString(_kPrinterType)),
+      printerIp: prefs.getString(_kPrinterIp) ?? '192.168.1.100',
+      printerPort: prefs.getInt(_kPrinterPort) ?? 9100,
+      bluetoothPrinterName: prefs.getString(_kBtName) ?? '',
+      bluetoothPrinterAddress: prefs.getString(_kBtAddress) ?? '',
+      paperWidth: PaperWidth.fromMm(prefs.getInt(_kPaperWidth) ?? 80),
+      printContrast: (prefs.getInt(_kPrintContrast) ?? 55).clamp(0, 100),
+      language: (prefs.getString(_kLanguage) ?? 'si') == 'en'
+          ? AppLanguage.en
+          : AppLanguage.si,
+      appLockEnabled: prefs.getBool(_kAppLockEnabled) ?? false,
+      appLockPin: prefs.getString(_kAppLockPin) ?? '',
+      lockOnBackground: prefs.getBool(_kLockOnBackground) ?? true,
+      darkMode: prefs.getBool(_kDarkMode) ?? false,
+      autoRefreshSeconds: prefs.getInt(_kAutoRefreshSeconds) ?? 0,
+      setupCompleted: setupCompleted,
+      signedInPhone: prefs.getString(_kSignedInPhone) ?? '',
+      phoneSignInCompleted: prefs.getBool(_kPhoneSignInCompleted) ?? false,
+      licenseKey: prefs.getString(_kLicenseKey) ?? '',
+      firebaseAutoSyncEnabled: prefs.getBool(_kFirebaseAutoSync) ?? false,
+      lastFirebaseSyncAt: prefs.getString(_kLastFirebaseSyncAt) ?? '',
+      lastGoogleDriveBackupAt: prefs.getString(_kLastDriveBackupAt) ?? '',
+    );
+  }
+
+  Future<void> saveSettings(ShopSettings settings) async {
+    final prefs = await SharedPreferences.getInstance();
+    final cleanedPhones = settings.phones
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+
+    await prefs.setString(_kShopNameSi, settings.shopNameSi);
+    await prefs.setString(_kShopNameEn, settings.shopNameEn);
+    await prefs.setString(_kAddress, settings.address);
+    await prefs.setStringList(_kPhones, cleanedPhones);
+    await prefs.setString(_kLegacyPhone, cleanedPhones.join(' / '));
+    await prefs.setDouble(_kCommission, settings.commissionPercent);
+    await prefs.setInt(_kThermalLogoScale, settings.thermalLogoScale);
+    await prefs.setBool(
+      _kShowShopDetailsOnBill,
+      settings.showShopDetailsOnBill,
+    );
+    await prefs.setString(_kFooterSi, settings.receiptFooterSi);
+    await prefs.setString(_kFooterEn, settings.receiptFooterEn);
+    await prefs.setDouble(_kFooterFontSize, settings.footerFontSize);
+    await prefs.setBool(_kFooterBold, settings.footerBold);
+    await prefs.setBool(_kFooterItalic, settings.footerItalic);
+    await prefs.setBool(_kFooterUnderline, settings.footerUnderline);
+    await prefs.setString(_kPrinterType, settings.printerType.dbValue);
+    await prefs.setString(_kPrinterIp, settings.printerIp);
+    await prefs.setInt(_kPrinterPort, settings.printerPort);
+    await prefs.setString(_kBtName, settings.bluetoothPrinterName);
+    await prefs.setString(_kBtAddress, settings.bluetoothPrinterAddress);
+    await prefs.setInt(_kPaperWidth, settings.paperWidth.mm);
+    await prefs.setInt(_kPrintContrast, settings.printContrast);
+    await prefs.setString(
+      _kLanguage,
+      settings.language == AppLanguage.en ? 'en' : 'si',
+    );
+    await prefs.setBool(_kAppLockEnabled, settings.appLockEnabled);
+    await prefs.setString(_kAppLockPin, settings.appLockPin);
+    await prefs.setBool(_kLockOnBackground, settings.lockOnBackground);
+    await prefs.setBool(_kDarkMode, settings.darkMode);
+    await prefs.setInt(_kAutoRefreshSeconds, settings.autoRefreshSeconds);
+    await prefs.setBool(_kSetupCompleted, settings.setupCompleted);
+    await prefs.setString(_kSignedInPhone, settings.signedInPhone);
+    await prefs.setBool(_kPhoneSignInCompleted, settings.phoneSignInCompleted);
+    await prefs.setString(_kLicenseKey, settings.licenseKey);
+    await prefs.setBool(_kFirebaseAutoSync, settings.firebaseAutoSyncEnabled);
+    await prefs.setString(_kLastFirebaseSyncAt, settings.lastFirebaseSyncAt);
+    await prefs.setString(
+      _kLastDriveBackupAt,
+      settings.lastGoogleDriveBackupAt,
+    );
+
+    if (settings.companyLogoPath != null) {
+      await prefs.setString(_kCompanyLogo, settings.companyLogoPath!);
+    } else {
+      await prefs.remove(_kCompanyLogo);
+    }
+
+    if (settings.thermalHeaderPath != null) {
+      await prefs.setString(_kThermalHeader, settings.thermalHeaderPath!);
+    } else {
+      await prefs.remove(_kThermalHeader);
+    }
+  }
+
+  /// Copies a user-picked image into app-private storage so it persists offline.
+  Future<String> persistBrandingImage({
+    required String sourcePath,
+    required String targetFileName,
+  }) async {
+    final docsDir = await getApplicationDocumentsDirectory();
+    final brandingDir = Directory(p.join(docsDir.path, 'branding'));
+    if (!brandingDir.existsSync()) {
+      brandingDir.createSync(recursive: true);
+    }
+    final ext = p.extension(sourcePath).isNotEmpty
+        ? p.extension(sourcePath)
+        : '.png';
+    final destPath = p.join(brandingDir.path, '$targetFileName$ext');
+    final copied = await File(sourcePath).copy(destPath);
+    return copied.path;
+  }
+
+  /// Writes raw image bytes (e.g. from a JSON backup restore) into app-private branding storage.
+  Future<String> persistBrandingImageBytes({
+    required Uint8List bytes,
+    required String targetFileName,
+    String extension = '.png',
+  }) async {
+    final docsDir = await getApplicationDocumentsDirectory();
+    final brandingDir = Directory(p.join(docsDir.path, 'branding'));
+    if (!brandingDir.existsSync()) {
+      brandingDir.createSync(recursive: true);
+    }
+    final safeExt = extension.startsWith('.') && extension.length <= 6
+        ? extension
+        : '.png';
+    final destPath = p.join(brandingDir.path, '$targetFileName$safeExt');
+    final file = File(destPath);
+    await file.writeAsBytes(bytes, flush: true);
+    return file.path;
+  }
+}
