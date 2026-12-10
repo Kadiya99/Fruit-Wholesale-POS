@@ -3,12 +3,14 @@ import 'dart:io';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app_log_service.dart';
 import 'backup_service.dart';
 import 'database_service.dart';
+import 'google_drive_backup_service.dart';
 import 'settings_service.dart';
 
 class FirebaseRuntimeConfig {
@@ -62,9 +64,9 @@ class FirebaseRuntimeConfig {
 
 /// Syncs the local SQLite database & shop settings with Google Cloud Firestore.
 ///
-/// Supports both:
-/// 1. Bundled `android/app/google-services.json` (auto-initialized at startup)
-/// 2. Runtime import of `google-services.json` directly inside Settings (no rebuild needed)
+/// Each customer is authenticated via Firebase Google Auth (`FirebaseAuth.currentUser.uid`)
+/// and strictly isolated under `pos_accounts/{uid}` so no two customers can ever
+/// read, overwrite, or collide with each other's backups.
 class FirebaseSyncService {
   final DatabaseService _db;
   final SettingsService _settingsService;
@@ -92,6 +94,13 @@ class FirebaseSyncService {
     if (Firebase.apps.isEmpty) return null;
     return Firebase.apps.first.options.projectId;
   }
+
+  static User? get currentAuthUser {
+    if (Firebase.apps.isEmpty) return null;
+    return FirebaseAuth.instance.currentUser;
+  }
+
+  static String buildUserAccountPath(String uid) => 'pos_accounts/$uid';
 
   /// Parses an Android `google-services.json` downloaded from Firebase Console.
   static FirebaseRuntimeConfig parseGoogleServicesJson(String rawJson) {
@@ -193,7 +202,8 @@ class FirebaseSyncService {
 
   /// Lets the user pick `google-services.json` directly on their phone and
   /// initializes Firebase immediately without rebuilding the APK.
-  static Future<FirebaseRuntimeConfig?> pickAndConfigureGoogleServicesJson() async {
+  static Future<FirebaseRuntimeConfig?>
+      pickAndConfigureGoogleServicesJson() async {
     final result = await FilePicker.platform.pickFiles(
       type: FileType.custom,
       allowedExtensions: ['json'],
@@ -208,7 +218,6 @@ class FirebaseSyncService {
     final config = parseGoogleServicesJson(raw);
     await saveRuntimeConfig(config);
 
-    // Re-initialize default Firebase app if needed
     if (Firebase.apps.isNotEmpty) {
       try {
         await Firebase.apps.first.delete();
@@ -246,22 +255,71 @@ class FirebaseSyncService {
     }
   }
 
-  static String buildAccountId({
-    required String phone,
-    required String deviceId,
-  }) {
-    final digits = phone.replaceAll(RegExp(r'[^0-9+]'), '');
-    if (digits.isNotEmpty) {
-      return 'phone_${digits.replaceAll('+', '')}';
+  /// Ensures the current customer is authenticated with Firebase Auth via
+  /// Google Sign-In so Firestore Security Rules strictly isolate their data
+  /// under `pos_accounts/{uid}`.
+  static Future<User> ensureAuthenticatedUser({bool interactive = true}) async {
+    final ready = await ensureInitialized();
+    if (!ready) {
+      throw StateError(
+        'Firebase is not configured yet. Tap "Import JSON" below (or bundle android/app/google-services.json).',
+      );
     }
-    final cleanDevice =
-        deviceId.trim().toUpperCase().replaceAll(RegExp(r'[^A-Z0-9_-]'), '');
-    return 'device_${cleanDevice.isNotEmpty ? cleanDevice : 'default'}';
+
+    final existing = FirebaseAuth.instance.currentUser;
+    if (existing != null) {
+      return existing;
+    }
+
+    final googleAccount = await GoogleDriveBackupService.ensureGoogleAccount(
+      interactive: interactive,
+    );
+    if (googleAccount == null) {
+      throw StateError(
+        'Please sign in with your Google Account to isolate and sync your private cloud backup.',
+      );
+    }
+
+    final googleAuth = await googleAccount.authentication;
+    if (googleAuth.accessToken == null && googleAuth.idToken == null) {
+      throw StateError(
+        'Google Sign-In did not return authentication tokens. Verify your APK SHA-1 and Google Sign-In provider in Firebase Console.',
+      );
+    }
+
+    final credential = GoogleAuthProvider.credential(
+      accessToken: googleAuth.accessToken,
+      idToken: googleAuth.idToken,
+    );
+
+    try {
+      final userCred =
+          await FirebaseAuth.instance.signInWithCredential(credential);
+      final user = userCred.user;
+      if (user == null) {
+        throw StateError('Firebase Google Authentication returned no user.');
+      }
+      AppLogService.instance.info(
+        'FirebaseAuth',
+        'Authenticated with Firebase Google Auth',
+        details: 'UID: ${user.uid} | Email: ${user.email ?? '-'}',
+      );
+      return user;
+    } catch (e, st) {
+      AppLogService.instance.error(
+        'FirebaseAuth',
+        'Firebase Google Auth sign-in failed',
+        error: e,
+        stackTrace: st,
+      );
+      rethrow;
+    }
   }
 
   Future<DateTime> syncToFirebase({
     required String phone,
     required String deviceId,
+    bool interactiveAuth = true,
   }) async {
     final ready = await ensureInitialized();
     if (!ready) {
@@ -270,26 +328,30 @@ class FirebaseSyncService {
         'Sync blocked: Firebase is not configured',
       );
       throw StateError(
-        'Firebase is not configured yet. Tap "Import google-services.json" below (or place google-services.json in android/app/ and rebuild).',
+        'Firebase is not configured yet. Tap "Import JSON" below (or place google-services.json in android/app/ and rebuild).',
       );
     }
 
+    final user = await ensureAuthenticatedUser(interactive: interactiveAuth);
+    final uid = user.uid;
     final firestore = FirebaseFirestore.instance;
-    final accountId = buildAccountId(phone: phone, deviceId: deviceId);
+
     AppLogService.instance.info(
       'Firebase',
-      'Starting sync to Firestore',
-      details: 'Account: $accountId | Project: $activeProjectId',
+      'Starting private Firestore sync',
+      details:
+          'UID: $uid | Email: ${user.email ?? '-'} | Project: $activeProjectId',
     );
     try {
-      final accountRef = firestore.collection('pos_accounts').doc(accountId);
+      final accountRef = firestore.collection('pos_accounts').doc(uid);
 
       final dbMap = await _db.exportDatabaseToMap();
       final settings = await _settingsService.loadSettings();
       final syncedAt = DateTime.now();
 
       await accountRef.set({
-        'account_id': accountId,
+        'uid': uid,
+        'email': user.email ?? '',
         'phone': phone.trim(),
         'device_id': deviceId.trim().toUpperCase(),
         'app_version': '1.1.0',
@@ -344,8 +406,8 @@ class FirebaseSyncService {
 
       AppLogService.instance.info(
         'Firebase',
-        'Sync to Firestore completed',
-        details: 'Account: $accountId',
+        'Private Firestore sync completed',
+        details: 'UID: $uid',
       );
       return syncedAt;
     } catch (e, st) {
@@ -362,6 +424,7 @@ class FirebaseSyncService {
   Future<DateTime?> restoreFromFirebase({
     required String phone,
     required String deviceId,
+    bool interactiveAuth = true,
   }) async {
     final ready = await ensureInitialized();
     if (!ready) {
@@ -370,24 +433,26 @@ class FirebaseSyncService {
         'Restore blocked: Firebase is not configured',
       );
       throw StateError(
-        'Firebase is not configured yet. Tap "Import google-services.json" below (or place google-services.json in android/app/ and rebuild).',
+        'Firebase is not configured yet. Tap "Import JSON" below (or place google-services.json in android/app/ and rebuild).',
       );
     }
 
+    final user = await ensureAuthenticatedUser(interactive: interactiveAuth);
+    final uid = user.uid;
     final firestore = FirebaseFirestore.instance;
-    final accountId = buildAccountId(phone: phone, deviceId: deviceId);
+
     AppLogService.instance.info(
       'Firebase',
-      'Starting restore from Firestore',
-      details: 'Account: $accountId',
+      'Starting private restore from Firestore',
+      details: 'UID: $uid | Email: ${user.email ?? '-'}',
     );
     try {
-      final accountRef = firestore.collection('pos_accounts').doc(accountId);
+      final accountRef = firestore.collection('pos_accounts').doc(uid);
       final accountSnap = await accountRef.get();
 
       if (!accountSnap.exists || accountSnap.data() == null) {
         throw StateError(
-          'No Firebase cloud database backup found for this account ($accountId).',
+          'No Firebase cloud database backup found for ${user.email ?? uid}.',
         );
       }
 
@@ -425,8 +490,8 @@ class FirebaseSyncService {
 
       AppLogService.instance.info(
         'Firebase',
-        'Restore from Firestore completed',
-        details: 'Account: $accountId',
+        'Private restore from Firestore completed',
+        details: 'UID: $uid',
       );
       final updatedAtStr = accountData['updated_at'] as String?;
       return updatedAtStr != null ? DateTime.tryParse(updatedAtStr) : null;

@@ -37,10 +37,11 @@ Offline-first Android POS application built with **Flutter**, **SQLite (`sqflite
    - Leaving the license key empty continues in **Free Tier** mode; valid license unlocks **Full Access**.
    - **Google Firebase Online Database Sync** (Cloud Firestore) and **Google Drive Cloud Backup & Restore** (Full Access).
 
-## Firebase & Google Drive Configuration (Optional for Cloud Sync)
-1. Create a Firebase project and register the Android app with package name `com.fruitpos.fruit_wholesale_pos`.
-2. Enable **Cloud Firestore** in Firebase Console and enable the **Google Drive API** in Google Cloud Console (with Android OAuth SHA-1 configured for Google Sign-In).
-3. Download `google-services.json` and place it at `POS/android/app/google-services.json`. The Gradle build automatically applies the `com.google.gms.google-services` plugin when this file is present.
+## Firebase & Google Drive Configuration (Multi-Customer Isolated Cloud Sync)
+1. Create a Firebase project and register the Android app with package name `com.fruitpos.fruit_wholesale_pos` and your APK's **SHA-1 fingerprint** (viewable inside the app under **Settings → Cloud Setup Info (SHA-1)**).
+2. Enable **Authentication → Sign-in method → Google**, **Cloud Firestore**, and the **Google Drive API** in Google Cloud Console (set OAuth consent screen to **In Production** when distributing to customers).
+3. Publish the security rules in `POS/firestore.rules` in Firebase Console → **Firestore Database → Rules** so every customer's data under `pos_accounts/{userId}` is strictly isolated to their own Google/Firebase UID.
+4. Place `google-services.json` at `POS/android/app/google-services.json` (or import it inside Settings via **Import JSON**). The Gradle build automatically applies the `com.google.gms.google-services` plugin when this file is present.
 
 ## How to Build & Run (once Flutter & Android SDK are installed)
 

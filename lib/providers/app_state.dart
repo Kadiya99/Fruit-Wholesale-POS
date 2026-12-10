@@ -55,6 +55,9 @@ class AppState extends ChangeNotifier {
   String get deviceId => _deviceId;
   String get appSignatureSha1 => _appSignatureSha1;
   String? get firebaseProjectId => FirebaseSyncService.activeProjectId;
+  String? get cloudAccountEmail =>
+      FirebaseSyncService.currentAuthUser?.email ??
+      GoogleDriveBackupService.sharedCurrentUser?.email;
   LicenseVerificationResult get licenseResult => _licenseResult;
   bool get isFullAccess => _licenseResult.isFullAccess;
   bool get isFreeTier => !_licenseResult.isFullAccess;
@@ -251,6 +254,24 @@ class AppState extends ChangeNotifier {
 
   // -------------------- CLOUD SYNC & BACKUP (FULL ACCESS ONLY) --------------------
 
+  Future<String?> connectGoogleCloudAccount() async {
+    if (!isFullAccess) {
+      throw StateError('Cloud sync requires Full Access.');
+    }
+    final account = await _googleDriveService.signIn();
+    if (account == null) return null;
+    if (await FirebaseSyncService.ensureInitialized()) {
+      await FirebaseSyncService.ensureAuthenticatedUser(interactive: true);
+    }
+    notifyListeners();
+    return account.email;
+  }
+
+  Future<void> disconnectGoogleCloudAccount() async {
+    await _googleDriveService.signOut();
+    notifyListeners();
+  }
+
   Future<FirebaseRuntimeConfig?> importFirebaseGoogleServicesJson() async {
     if (!isFullAccess) {
       throw StateError('Firebase cloud sync requires Full Access.');
@@ -351,6 +372,7 @@ class AppState extends ChangeNotifier {
           .syncToFirebase(
             phone: _settings.signedInPhone,
             deviceId: _deviceId,
+            interactiveAuth: false,
           )
           .then((syncedAt) async {
             _settings = _settings.copyWith(
@@ -362,7 +384,7 @@ class AppState extends ChangeNotifier {
           .catchError((Object e, StackTrace st) {
             AppLogService.instance.warn(
               'Firebase',
-              'Background auto-sync failed',
+              'Background auto-sync skipped/failed',
               details: '$e',
             );
           }),

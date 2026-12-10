@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/services.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:googleapis/drive/v3.dart' as drive;
@@ -46,10 +48,13 @@ class _GoogleAuthClient extends http.BaseClient {
 }
 
 /// Google Drive Cloud Backup & Restore service (Full Access feature).
-/// Works alongside the existing local/offline JSON BackupService.
+/// Shares a single Google Sign-In session with Firebase Authentication so each
+/// customer's Drive backups and Firestore database are strictly isolated to
+/// their own Google account.
 class GoogleDriveBackupService {
   static final GoogleSignIn _googleSignIn = GoogleSignIn(
     scopes: <String>[
+      'email',
       drive.DriveApi.driveFileScope,
     ],
   );
@@ -60,32 +65,37 @@ class GoogleDriveBackupService {
   GoogleDriveBackupService(this._db, [SettingsService? settingsService])
       : _settingsService = settingsService ?? SettingsService();
 
+  static GoogleSignInAccount? get sharedCurrentUser =>
+      _googleSignIn.currentUser;
+
   GoogleSignInAccount? get currentUser => _googleSignIn.currentUser;
 
-  Future<GoogleSignInAccount?> signInSilently() async {
-    try {
-      return await _googleSignIn.signInSilently();
-    } catch (_) {
-      return null;
-    }
-  }
+  static Future<GoogleSignInAccount?> ensureGoogleAccount({
+    bool interactive = true,
+  }) async {
+    GoogleSignInAccount? account = _googleSignIn.currentUser;
+    if (account != null) return account;
 
-  Future<GoogleSignInAccount?> signIn() async {
     try {
-      final account = await _googleSignIn.signIn();
+      account = await _googleSignIn.signInSilently();
+    } catch (_) {}
+    if (account != null || !interactive) return account;
+
+    try {
+      account = await _googleSignIn.signIn();
       if (account != null) {
         AppLogService.instance.info(
-          'GoogleDrive',
+          'GoogleAuth',
           'Signed in to Google account',
           details: account.email,
         );
       } else {
-        AppLogService.instance.warn('GoogleDrive', 'Google Sign-In cancelled');
+        AppLogService.instance.warn('GoogleAuth', 'Google Sign-In cancelled');
       }
       return account;
     } on PlatformException catch (e, st) {
       AppLogService.instance.error(
-        'GoogleDrive',
+        'GoogleAuth',
         'Google Sign-In PlatformException (${e.code})',
         error: e,
         stackTrace: st,
@@ -100,7 +110,7 @@ class GoogleDriveBackupService {
       rethrow;
     } catch (e, st) {
       AppLogService.instance.error(
-        'GoogleDrive',
+        'GoogleAuth',
         'Google Sign-In failed',
         error: e,
         stackTrace: st,
@@ -109,14 +119,26 @@ class GoogleDriveBackupService {
     }
   }
 
+  Future<GoogleSignInAccount?> signInSilently() async {
+    return ensureGoogleAccount(interactive: false);
+  }
+
+  Future<GoogleSignInAccount?> signIn() async {
+    return ensureGoogleAccount(interactive: true);
+  }
+
   Future<void> signOut() async {
     await _googleSignIn.signOut();
+    if (Firebase.apps.isNotEmpty) {
+      try {
+        await FirebaseAuth.instance.signOut();
+      } catch (_) {}
+    }
+    AppLogService.instance.info('GoogleAuth', 'Signed out of Google & Firebase');
   }
 
   Future<(drive.DriveApi, _GoogleAuthClient)> _createDriveClient() async {
-    GoogleSignInAccount? account =
-        _googleSignIn.currentUser ?? await signInSilently();
-    account ??= await signIn();
+    final account = await ensureGoogleAccount(interactive: true);
     if (account == null) {
       throw StateError('Google Sign-In was cancelled.');
     }
@@ -130,8 +152,9 @@ class GoogleDriveBackupService {
     try {
       final backupService = BackupService(_db, _settingsService);
       final map = await backupService.buildFullBackupMap();
-      final jsonBytes =
-          Uint8List.fromList(utf8.encode(const JsonEncoder.withIndent('  ').convert(map)));
+      final jsonBytes = Uint8List.fromList(
+        utf8.encode(const JsonEncoder.withIndent('  ').convert(map)),
+      );
 
       final stamp = DateFormat('yyyyMMdd_HHmmss').format(DateTime.now());
       final fileName = 'fruit_pos_backup_$stamp.json';

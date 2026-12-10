@@ -301,13 +301,10 @@ void main() {
     expect(emptyRes.status, LicenseStatus.none);
     expect(emptyRes.isFreeTier, isTrue);
 
-    // Firebase account ID normalization
+    // Per-user Firebase Auth UID isolation path
     expect(
-      FirebaseSyncService.buildAccountId(
-        phone: '+94 75 075 0651',
-        deviceId: deviceId,
-      ),
-      'phone_94750750651',
+      FirebaseSyncService.buildUserAccountPath('uid_customer_123'),
+      'pos_accounts/uid_customer_123',
     );
 
     // Runtime google-services.json parsing

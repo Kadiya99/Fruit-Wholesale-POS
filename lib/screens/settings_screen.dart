@@ -96,7 +96,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (!state.isFullAccess) return;
     final user = await state.googleDriveService.signInSilently();
     if (mounted) {
-      setState(() => _googleEmail = user?.email);
+      setState(() => _googleEmail = user?.email ?? state.cloudAccountEmail);
     }
   }
 
@@ -785,12 +785,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _connectOrDisconnectGoogle() async {
     final state = context.read<AppState>();
     try {
-      if (_googleEmail != null) {
-        await state.googleDriveService.signOut();
+      if (_googleEmail != null || state.cloudAccountEmail != null) {
+        await state.disconnectGoogleCloudAccount();
         if (mounted) setState(() => _googleEmail = null);
       } else {
-        final account = await state.googleDriveService.signIn();
-        if (mounted) setState(() => _googleEmail = account?.email);
+        final email = await state.connectGoogleCloudAccount();
+        if (mounted) setState(() => _googleEmail = email);
       }
     } catch (e) {
       if (!mounted) return;
@@ -1872,6 +1872,60 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                     const Divider(height: 20),
 
+                    // Unified Google Account (Isolates each customer's Firebase & Google Drive)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Theme.of(context)
+                            .colorScheme
+                            .secondaryContainer
+                            .withValues(alpha: 0.45),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.account_circle_outlined, size: 22),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  s.t('පුද්ගලික Google ගිණුම (Firebase + Drive)',
+                                      'Private Google Account (Firebase + Drive)'),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                                Text(
+                                  (_googleEmail ?? state.cloudAccountEmail) ??
+                                      s.t('සම්බන්ධ කර නැත', 'Not connected'),
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ],
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: state.isSyncingCloud
+                                ? null
+                                : _connectOrDisconnectGoogle,
+                            child: Text(
+                              (_googleEmail ?? state.cloudAccountEmail) != null
+                                  ? s.googleDriveSignOut
+                                  : s.googleDriveSignIn,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+
+                    const SizedBox(height: 12),
+
                     // Google Firebase Online Database Sync
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1957,42 +2011,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     const Divider(height: 24),
 
                     // Google Drive Cloud Backup & Restore
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                s.googleDriveTitle,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              if (_googleEmail != null)
-                                Text(
-                                  _googleEmail!,
-                                  style: Theme.of(context).textTheme.bodySmall,
-                                ),
-                              if (settings.lastGoogleDriveBackupAt.isNotEmpty)
-                                Text(
-                                  '${s.lastBackupLabel}: ${_formatIsoTimestamp(settings.lastGoogleDriveBackupAt)}',
-                                  style: Theme.of(context).textTheme.bodySmall,
-                                ),
-                            ],
+                        Text(
+                          s.googleDriveTitle,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
                           ),
                         ),
-                        TextButton(
-                          onPressed: state.isSyncingCloud
-                              ? null
-                              : _connectOrDisconnectGoogle,
-                          child: Text(
-                            _googleEmail != null
-                                ? s.googleDriveSignOut
-                                : s.googleDriveSignIn,
+                        if (settings.lastGoogleDriveBackupAt.isNotEmpty)
+                          Text(
+                            '${s.lastBackupLabel}: ${_formatIsoTimestamp(settings.lastGoogleDriveBackupAt)}',
+                            style: Theme.of(context).textTheme.bodySmall,
                           ),
-                        ),
                       ],
                     ),
                     const SizedBox(height: 8),
