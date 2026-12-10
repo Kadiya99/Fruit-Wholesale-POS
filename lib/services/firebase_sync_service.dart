@@ -6,6 +6,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'app_log_service.dart';
 import 'backup_service.dart';
 import 'database_service.dart';
 import 'settings_service.dart';
@@ -214,6 +215,11 @@ class FirebaseSyncService {
       } catch (_) {}
     }
     await Firebase.initializeApp(options: config.toFirebaseOptions());
+    AppLogService.instance.info(
+      'Firebase',
+      'Imported google-services.json successfully',
+      details: 'Project: ${config.projectId} | AppID: ${config.appId}',
+    );
     return config;
   }
 
@@ -259,6 +265,10 @@ class FirebaseSyncService {
   }) async {
     final ready = await ensureInitialized();
     if (!ready) {
+      AppLogService.instance.error(
+        'Firebase',
+        'Sync blocked: Firebase is not configured',
+      );
       throw StateError(
         'Firebase is not configured yet. Tap "Import google-services.json" below (or place google-services.json in android/app/ and rebuild).',
       );
@@ -266,67 +276,87 @@ class FirebaseSyncService {
 
     final firestore = FirebaseFirestore.instance;
     final accountId = buildAccountId(phone: phone, deviceId: deviceId);
-    final accountRef = firestore.collection('pos_accounts').doc(accountId);
+    AppLogService.instance.info(
+      'Firebase',
+      'Starting sync to Firestore',
+      details: 'Account: $accountId | Project: $activeProjectId',
+    );
+    try {
+      final accountRef = firestore.collection('pos_accounts').doc(accountId);
 
-    final dbMap = await _db.exportDatabaseToMap();
-    final settings = await _settingsService.loadSettings();
-    final syncedAt = DateTime.now();
+      final dbMap = await _db.exportDatabaseToMap();
+      final settings = await _settingsService.loadSettings();
+      final syncedAt = DateTime.now();
 
-    await accountRef.set({
-      'account_id': accountId,
-      'phone': phone.trim(),
-      'device_id': deviceId.trim().toUpperCase(),
-      'app_version': '1.1.0',
-      'schema_version': dbMap['schema_version'],
-      'updated_at': syncedAt.toIso8601String(),
-      'shop_settings': settings.toBackupMap(),
-    }, SetOptions(merge: true));
-
-    for (final table in _tables) {
-      final rawRows = dbMap[table];
-      final rows = rawRows is List
-          ? rawRows
-              .whereType<Map>()
-              .map((e) => Map<String, dynamic>.from(e))
-              .toList()
-          : <Map<String, dynamic>>[];
-
-      final tableRef = accountRef.collection('tables').doc(table);
-      final chunksCol = tableRef.collection('chunks');
-
-      final existingChunks = await chunksCol.get();
-      final totalChunks =
-          rows.isEmpty ? 0 : ((rows.length - 1) ~/ _rowsPerChunk) + 1;
-
-      final batch = firestore.batch();
-      batch.set(tableRef, {
-        'table_name': table,
-        'row_count': rows.length,
-        'chunk_count': totalChunks,
+      await accountRef.set({
+        'account_id': accountId,
+        'phone': phone.trim(),
+        'device_id': deviceId.trim().toUpperCase(),
+        'app_version': '1.1.0',
+        'schema_version': dbMap['schema_version'],
         'updated_at': syncedAt.toIso8601String(),
-      });
+        'shop_settings': settings.toBackupMap(),
+      }, SetOptions(merge: true));
 
-      for (int c = 0; c < totalChunks; c++) {
-        final start = c * _rowsPerChunk;
-        final end = (start + _rowsPerChunk).clamp(0, rows.length);
-        batch.set(chunksCol.doc('chunk_$c'), {
-          'index': c,
-          'rows': rows.sublist(start, end),
+      for (final table in _tables) {
+        final rawRows = dbMap[table];
+        final rows = rawRows is List
+            ? rawRows
+                .whereType<Map>()
+                .map((e) => Map<String, dynamic>.from(e))
+                .toList()
+            : <Map<String, dynamic>>[];
+
+        final tableRef = accountRef.collection('tables').doc(table);
+        final chunksCol = tableRef.collection('chunks');
+
+        final existingChunks = await chunksCol.get();
+        final totalChunks =
+            rows.isEmpty ? 0 : ((rows.length - 1) ~/ _rowsPerChunk) + 1;
+
+        final batch = firestore.batch();
+        batch.set(tableRef, {
+          'table_name': table,
+          'row_count': rows.length,
+          'chunk_count': totalChunks,
+          'updated_at': syncedAt.toIso8601String(),
         });
-      }
 
-      // Remove stale chunks if the table shrunk since last sync
-      for (final oldDoc in existingChunks.docs) {
-        final idx = int.tryParse(oldDoc.id.replaceFirst('chunk_', '')) ?? -1;
-        if (idx >= totalChunks) {
-          batch.delete(oldDoc.reference);
+        for (int c = 0; c < totalChunks; c++) {
+          final start = c * _rowsPerChunk;
+          final end = (start + _rowsPerChunk).clamp(0, rows.length);
+          batch.set(chunksCol.doc('chunk_$c'), {
+            'index': c,
+            'rows': rows.sublist(start, end),
+          });
         }
+
+        // Remove stale chunks if the table shrunk since last sync
+        for (final oldDoc in existingChunks.docs) {
+          final idx = int.tryParse(oldDoc.id.replaceFirst('chunk_', '')) ?? -1;
+          if (idx >= totalChunks) {
+            batch.delete(oldDoc.reference);
+          }
+        }
+
+        await batch.commit();
       }
 
-      await batch.commit();
+      AppLogService.instance.info(
+        'Firebase',
+        'Sync to Firestore completed',
+        details: 'Account: $accountId',
+      );
+      return syncedAt;
+    } catch (e, st) {
+      AppLogService.instance.error(
+        'Firebase',
+        'Sync to Firestore failed',
+        error: e,
+        stackTrace: st,
+      );
+      rethrow;
     }
-
-    return syncedAt;
   }
 
   Future<DateTime?> restoreFromFirebase({
@@ -335,6 +365,10 @@ class FirebaseSyncService {
   }) async {
     final ready = await ensureInitialized();
     if (!ready) {
+      AppLogService.instance.error(
+        'Firebase',
+        'Restore blocked: Firebase is not configured',
+      );
       throw StateError(
         'Firebase is not configured yet. Tap "Import google-services.json" below (or place google-services.json in android/app/ and rebuild).',
       );
@@ -342,47 +376,68 @@ class FirebaseSyncService {
 
     final firestore = FirebaseFirestore.instance;
     final accountId = buildAccountId(phone: phone, deviceId: deviceId);
-    final accountRef = firestore.collection('pos_accounts').doc(accountId);
-    final accountSnap = await accountRef.get();
+    AppLogService.instance.info(
+      'Firebase',
+      'Starting restore from Firestore',
+      details: 'Account: $accountId',
+    );
+    try {
+      final accountRef = firestore.collection('pos_accounts').doc(accountId);
+      final accountSnap = await accountRef.get();
 
-    if (!accountSnap.exists || accountSnap.data() == null) {
-      throw StateError(
-        'No Firebase cloud database backup found for this account ($accountId).',
-      );
-    }
+      if (!accountSnap.exists || accountSnap.data() == null) {
+        throw StateError(
+          'No Firebase cloud database backup found for this account ($accountId).',
+        );
+      }
 
-    final accountData = accountSnap.data()!;
-    final assembled = <String, dynamic>{
-      'schema_version': accountData['schema_version'] ?? 4,
-      'exported_at': accountData['updated_at'] ?? DateTime.now().toIso8601String(),
-    };
+      final accountData = accountSnap.data()!;
+      final assembled = <String, dynamic>{
+        'schema_version': accountData['schema_version'] ?? 4,
+        'exported_at':
+            accountData['updated_at'] ?? DateTime.now().toIso8601String(),
+      };
 
-    if (accountData['shop_settings'] is Map) {
-      assembled['shop_settings'] =
-          Map<String, dynamic>.from(accountData['shop_settings'] as Map);
-    }
+      if (accountData['shop_settings'] is Map) {
+        assembled['shop_settings'] =
+            Map<String, dynamic>.from(accountData['shop_settings'] as Map);
+      }
 
-    for (final table in _tables) {
-      final tableRef = accountRef.collection('tables').doc(table);
-      final chunksSnap =
-          await tableRef.collection('chunks').orderBy('index').get();
-      final rows = <Map<String, dynamic>>[];
-      for (final doc in chunksSnap.docs) {
-        final rawRows = doc.data()['rows'];
-        if (rawRows is List) {
-          for (final r in rawRows) {
-            if (r is Map) {
-              rows.add(Map<String, dynamic>.from(r));
+      for (final table in _tables) {
+        final tableRef = accountRef.collection('tables').doc(table);
+        final chunksSnap =
+            await tableRef.collection('chunks').orderBy('index').get();
+        final rows = <Map<String, dynamic>>[];
+        for (final doc in chunksSnap.docs) {
+          final rawRows = doc.data()['rows'];
+          if (rawRows is List) {
+            for (final r in rawRows) {
+              if (r is Map) {
+                rows.add(Map<String, dynamic>.from(r));
+              }
             }
           }
         }
+        assembled[table] = rows;
       }
-      assembled[table] = rows;
+
+      await BackupService(_db, _settingsService).restoreFullBackupMap(assembled);
+
+      AppLogService.instance.info(
+        'Firebase',
+        'Restore from Firestore completed',
+        details: 'Account: $accountId',
+      );
+      final updatedAtStr = accountData['updated_at'] as String?;
+      return updatedAtStr != null ? DateTime.tryParse(updatedAtStr) : null;
+    } catch (e, st) {
+      AppLogService.instance.error(
+        'Firebase',
+        'Restore from Firestore failed',
+        error: e,
+        stackTrace: st,
+      );
+      rethrow;
     }
-
-    await BackupService(_db, _settingsService).restoreFullBackupMap(assembled);
-
-    final updatedAtStr = accountData['updated_at'] as String?;
-    return updatedAtStr != null ? DateTime.tryParse(updatedAtStr) : null;
   }
 }

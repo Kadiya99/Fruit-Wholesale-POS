@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_localizations/flutter_localizations.dart' hide GlobalMaterialLocalizations, GlobalCupertinoLocalizations;
@@ -12,10 +14,28 @@ import 'screens/pos_billing_screen.dart';
 import 'screens/pre_setup_screen.dart';
 import 'screens/reports_screen.dart';
 import 'screens/vendors_screen.dart';
+import 'services/app_log_service.dart';
 import 'widgets/shop_logo_avatar.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  FlutterError.onError = (details) {
+    FlutterError.presentError(details);
+    AppLogService.instance.error(
+      'FlutterError',
+      details.exceptionAsString(),
+      stackTrace: details.stack,
+    );
+  };
+  PlatformDispatcher.instance.onError = (error, stack) {
+    AppLogService.instance.error(
+      'Uncaught',
+      'Unhandled platform error',
+      error: error,
+      stackTrace: stack,
+    );
+    return false;
+  };
   runApp(
     ChangeNotifierProvider(
       create: (_) => AppState()..initialize(),

@@ -7,6 +7,7 @@ import '../providers/app_state.dart';
 import '../services/receipt_renderer.dart';
 import '../widgets/receipt_preview_dialog.dart';
 import '../widgets/shop_logo_avatar.dart';
+import 'logs_screen.dart';
 import 'phone_signin_screen.dart';
 import 'returns_screen.dart';
 import 'settings_screen.dart';
@@ -138,6 +139,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         Navigator.of(context).push(
                           MaterialPageRoute(
                             builder: (_) => const SettingsScreen(),
+                          ),
+                        );
+                      },
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.article_outlined),
+                      title: Text(s.appLogsTitle),
+                      onTap: () {
+                        Navigator.pop(context);
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => const LogsScreen(),
                           ),
                         );
                       },

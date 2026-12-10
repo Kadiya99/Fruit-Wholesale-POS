@@ -307,4 +307,17 @@ class AppStrings {
   String get cloudSetupInfo => t('Cloud Setup තොරතුරු (SHA-1)', 'Cloud Setup Info (SHA-1)');
   String get firebaseConnected => t('Firebase සම්බන්ධයි', 'Firebase Connected');
   String get firebaseNotConfigured => t('Firebase සකසා නැත', 'Firebase Not Configured');
+  String get appLogsTitle => t('පද්ධති ලොග් (App Logs)', 'App Logs & Diagnostics');
+  String get appLogsSubtitle => t('Firebase, Google Drive, Printer සහ දෝෂ පරීක්ෂා කරන්න', 'Inspect Firebase, Google Drive, Printer & error logs');
+  String get copyLogs => t('පිටපත් කරන්න', 'Copy Logs');
+  String get shareLogs => t('ලොග් බෙදාගන්න', 'Share Logs');
+  String get clearLogs => t('ලොග් මකන්න', 'Clear Logs');
+  String get clearLogsConfirm => t('සියලුම සුරැකි ලොග් මකා දමන්නද?', 'Clear all recorded diagnostic logs?');
+  String get logsCopied => t('ලොග් පිටපත් කරන ලදී', 'Logs copied to clipboard');
+  String get searchLogsHint => t('ලොග් සොයන්න (Firebase, Drive, Error...)', 'Search logs (Firebase, Drive, Error...)');
+  String get logFilterAll => t('සියල්ල', 'All');
+  String get logFilterErrors => t('දෝෂ', 'Errors');
+  String get logFilterWarnings => t('අවවාද', 'Warnings');
+  String get logFilterInfo => t('තොරතුරු', 'Info');
+  String get noLogsYet => t('තවම ලොග් සටහන් නොමැත', 'No log entries yet');
 }

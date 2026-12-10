@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 
 import '../models/shop_settings.dart';
+import 'app_log_service.dart';
 
 class PairedBluetoothDevice {
   final String name;
@@ -40,6 +41,19 @@ class ThermalPrinterService {
         await socket.flush();
       }
       await Future<void>.delayed(const Duration(milliseconds: 250));
+      AppLogService.instance.info(
+        'Printer',
+        'Wi-Fi print succeeded',
+        details: '$trimmedIp:$port (${bytes.length} bytes)',
+      );
+    } catch (e, st) {
+      AppLogService.instance.error(
+        'Printer',
+        'Wi-Fi print failed ($trimmedIp:$port)',
+        error: e,
+        stackTrace: st,
+      );
+      rethrow;
     } finally {
       await socket?.close();
     }
@@ -68,10 +82,25 @@ class ThermalPrinterService {
     if (trimmed.isEmpty) {
       throw ArgumentError('Please select a paired Bluetooth printer first.');
     }
-    await _btChannel.invokeMethod<bool>('printBytes', {
-      'address': trimmed,
-      'bytes': Uint8List.fromList(bytes),
-    });
+    try {
+      await _btChannel.invokeMethod<bool>('printBytes', {
+        'address': trimmed,
+        'bytes': Uint8List.fromList(bytes),
+      });
+      AppLogService.instance.info(
+        'Printer',
+        'Bluetooth print succeeded',
+        details: '$trimmed (${bytes.length} bytes)',
+      );
+    } catch (e, st) {
+      AppLogService.instance.error(
+        'Printer',
+        'Bluetooth print failed ($trimmed)',
+        error: e,
+        stackTrace: st,
+      );
+      rethrow;
+    }
   }
 
   /// Automatically prints via Wi-Fi TCP Socket or Bluetooth SPP based on user's printer setting.

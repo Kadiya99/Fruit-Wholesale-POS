@@ -17,6 +17,7 @@ import '../services/thermal_printer_service.dart';
 import '../widgets/license_gate.dart';
 import 'fruit_list_screen.dart';
 import 'lock_screen.dart';
+import 'logs_screen.dart';
 import 'phone_signin_screen.dart';
 import 'pre_setup_screen.dart';
 
@@ -2031,6 +2032,30 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ),
             ),
+
+          const SizedBox(height: 12),
+
+          // App Logs & Diagnostics
+          Card(
+            child: ListTile(
+              leading: CircleAvatar(
+                backgroundColor:
+                    Theme.of(context).colorScheme.secondaryContainer,
+                child: const Icon(Icons.article_outlined),
+              ),
+              title: Text(
+                s.appLogsTitle,
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+              subtitle: Text(s.appLogsSubtitle),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const LogsScreen()),
+                );
+              },
+            ),
+          ),
 
           const SizedBox(height: 16),
           Center(

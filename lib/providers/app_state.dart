@@ -12,6 +12,7 @@ import '../models/sale_return.dart';
 import '../models/shop_settings.dart';
 import '../models/vendor.dart';
 import '../models/vendor_settlement.dart';
+import '../services/app_log_service.dart';
 import '../services/database_service.dart';
 import '../services/device_id_service.dart';
 import '../services/firebase_sync_service.dart';
@@ -79,6 +80,7 @@ class AppState extends ChangeNotifier {
   Future<void> initialize() async {
     _isLoading = true;
     notifyListeners();
+    await AppLogService.instance.initialize();
     _deviceId = await _deviceIdService.getDeviceId();
     _appSignatureSha1 = await _deviceIdService.getAppSignatureSha1();
     _settings = await _settingsService.loadSettings();
@@ -88,7 +90,13 @@ class AppState extends ChangeNotifier {
         _settings.appLockPin.trim().isNotEmpty;
     await refreshAll();
     _configureAutoRefreshTimer();
-    await FirebaseSyncService.ensureInitialized();
+    final fbReady = await FirebaseSyncService.ensureInitialized();
+    AppLogService.instance.info(
+      'System',
+      'App started (v1.1.0)',
+      details:
+          'DeviceID: $_deviceId | Plan: ${isFullAccess ? 'Full Access' : 'Free Tier'} | Firebase: ${fbReady ? (firebaseProjectId ?? 'Connected') : 'Not configured'}${_appSignatureSha1.isNotEmpty ? ' | SHA-1: $_appSignatureSha1' : ''}',
+    );
     _isLoading = false;
     notifyListeners();
   }
@@ -155,6 +163,11 @@ class AppState extends ChangeNotifier {
         licenseKey: trimmedKey,
       );
       if (!result.isFullAccess) {
+        AppLogService.instance.warn(
+          'License',
+          'Sign-in license rejected (${result.status.name})',
+          details: 'Phone: $trimmedPhone | DeviceID: $_deviceId',
+        );
         return result;
       }
       final updatedPhones = _mergeSignInPhone(_settings.phones, trimmedPhone);
@@ -167,6 +180,12 @@ class AppState extends ChangeNotifier {
       _recomputeLicense();
       await _settingsService.saveSettings(_settings);
       _configureAutoRefreshTimer();
+      AppLogService.instance.info(
+        'License',
+        'Full Access activated',
+        details:
+            'Phone: $trimmedPhone | Days left: ${_licenseResult.daysRemaining}',
+      );
       notifyListeners();
       return _licenseResult;
     }
@@ -185,6 +204,11 @@ class AppState extends ChangeNotifier {
     _recomputeLicense();
     await _settingsService.saveSettings(_settings);
     _configureAutoRefreshTimer();
+    AppLogService.instance.info(
+      'License',
+      'Signed in with Free Tier mode',
+      details: 'Phone: $trimmedPhone',
+    );
     notifyListeners();
     return _licenseResult;
   }
@@ -335,7 +359,13 @@ class AppState extends ChangeNotifier {
             await _settingsService.saveSettings(_settings);
             notifyListeners();
           })
-          .catchError((_) {}),
+          .catchError((Object e, StackTrace st) {
+            AppLogService.instance.warn(
+              'Firebase',
+              'Background auto-sync failed',
+              details: '$e',
+            );
+          }),
     );
   }
 

@@ -7,6 +7,7 @@ import 'package:googleapis/drive/v3.dart' as drive;
 import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 
+import 'app_log_service.dart';
 import 'backup_service.dart';
 import 'database_service.dart';
 import 'settings_service.dart';
@@ -71,8 +72,24 @@ class GoogleDriveBackupService {
 
   Future<GoogleSignInAccount?> signIn() async {
     try {
-      return await _googleSignIn.signIn();
-    } on PlatformException catch (e) {
+      final account = await _googleSignIn.signIn();
+      if (account != null) {
+        AppLogService.instance.info(
+          'GoogleDrive',
+          'Signed in to Google account',
+          details: account.email,
+        );
+      } else {
+        AppLogService.instance.warn('GoogleDrive', 'Google Sign-In cancelled');
+      }
+      return account;
+    } on PlatformException catch (e, st) {
+      AppLogService.instance.error(
+        'GoogleDrive',
+        'Google Sign-In PlatformException (${e.code})',
+        error: e,
+        stackTrace: st,
+      );
       if (e.code == 'sign_in_failed' &&
           ((e.message ?? '').contains('10:') ||
               (e.message ?? '').contains(' 10'))) {
@@ -80,6 +97,14 @@ class GoogleDriveBackupService {
           'Google Sign-In Error 10 (OAuth SHA-1 not registered). Open "Cloud Setup Info (SHA-1)" below, copy this APK\'s SHA-1 fingerprint into Firebase Console / Google Cloud Android OAuth for com.fruitpos.fruit_wholesale_pos, and enable the Google Drive API.',
         );
       }
+      rethrow;
+    } catch (e, st) {
+      AppLogService.instance.error(
+        'GoogleDrive',
+        'Google Sign-In failed',
+        error: e,
+        stackTrace: st,
+      );
       rethrow;
     }
   }
@@ -132,12 +157,25 @@ class GoogleDriveBackupService {
         $fields: 'id,name,modifiedTime,size',
       );
 
+      AppLogService.instance.info(
+        'GoogleDrive',
+        'Backup uploaded to Google Drive',
+        details: '${created.name ?? fileName} (${jsonBytes.length} bytes)',
+      );
       return DriveBackupFile(
         id: created.id ?? '',
         name: created.name ?? fileName,
         modifiedTime: created.modifiedTime?.toLocal() ?? DateTime.now(),
         sizeBytes: int.tryParse(created.size ?? '') ?? jsonBytes.length,
       );
+    } catch (e, st) {
+      AppLogService.instance.error(
+        'GoogleDrive',
+        'Google Drive upload failed',
+        error: e,
+        stackTrace: st,
+      );
+      rethrow;
     } finally {
       client.close();
     }
@@ -192,6 +230,19 @@ class GoogleDriveBackupService {
       }
 
       await BackupService(_db, _settingsService).restoreFullBackupMap(decoded);
+      AppLogService.instance.info(
+        'GoogleDrive',
+        'Restored backup from Google Drive',
+        details: 'File ID: $fileId',
+      );
+    } catch (e, st) {
+      AppLogService.instance.error(
+        'GoogleDrive',
+        'Google Drive restore failed',
+        error: e,
+        stackTrace: st,
+      );
+      rethrow;
     } finally {
       client.close();
     }

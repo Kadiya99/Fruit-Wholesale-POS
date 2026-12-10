@@ -10,6 +10,7 @@ import 'package:fruit_wholesale_pos/models/sale_return.dart';
 import 'package:fruit_wholesale_pos/models/shop_settings.dart';
 import 'package:fruit_wholesale_pos/models/vendor.dart';
 import 'package:fruit_wholesale_pos/models/vendor_settlement.dart';
+import 'package:fruit_wholesale_pos/services/app_log_service.dart';
 import 'package:fruit_wholesale_pos/services/firebase_sync_service.dart';
 import 'package:fruit_wholesale_pos/services/license_service.dart';
 import 'package:fruit_wholesale_pos/services/receipt_renderer.dart';
@@ -339,5 +340,26 @@ void main() {
     expect(parsedFb.apiKey, 'AIzaSyDemoKeyForTestingOnly12345');
     expect(parsedFb.appId, '1:123456789012:android:abcdef1234567890');
     expect(parsedFb.isValid, isTrue);
+  });
+
+  test('AppLogService records, filters, formats, and clears diagnostic logs', () async {
+    final logger = AppLogService.instance;
+    await logger.clearLogs();
+
+    logger.info('System', 'POS booted');
+    logger.warn('Firebase', 'Offline retry');
+    logger.error('GoogleDrive', 'Sign-in failed', details: 'Code 10');
+
+    expect(logger.entries.length, 3);
+    expect(logger.entries.first.category, 'GoogleDrive');
+    expect(logger.filterEntries(levelFilter: AppLogLevel.error).length, 1);
+    expect(logger.filterEntries(query: 'firebase').length, 1);
+
+    final exported = logger.exportAsText();
+    expect(exported.contains('[ERROR] [GoogleDrive] Sign-in failed'), isTrue);
+    expect(exported.contains('Code 10'), isTrue);
+
+    await logger.clearLogs();
+    expect(logger.entries, isEmpty);
   });
 }
