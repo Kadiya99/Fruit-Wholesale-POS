@@ -15,6 +15,14 @@
       },
       "oauth_client": [
         {
+          "client_id": "64960450353-ntfofsfbtm3kh5adlaeo24d15bq38sc9.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.fruitpos.fruit_wholesale_pos",
+            "certificate_hash": "d789576a7b607486ceccf9160f2884c510b80932"
+          }
+        },
+        {
           "client_id": "64960450353-acpqrfk5c2t84sfectjr43fsia52ovge.apps.googleusercontent.com",
           "client_type": 3
         }
