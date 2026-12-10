@@ -1,0 +1,61 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Ensure Android Gradle wrapper and launcher icons exist
+        run: |
+          flutter create --platforms=android --org=com.fruitpos --project-name=fruit_wholesale_pos "${{ runner.temp }}/tpl"
+          cp -rn "${{ runner.temp }}/tpl/android/gradle" android/
+          cp -n "${{ runner.temp }}/tpl/android/gradlew" android/
+          cp -n "${{ runner.temp }}/tpl/android/gradlew.bat" android/
+          if [ -f "${{ runner.temp }}/tpl/android/settings.gradle.kts" ]; then
+            rm -f android/settings.gradle android/build.gradle
+            cp -f "${{ runner.temp }}/tpl/android/settings.gradle.kts" android/settings.gradle.kts
+            cp -f "${{ runner.temp }}/tpl/android/build.gradle.kts" android/build.gradle.kts
+            python3 -c 'from pathlib import Path; p = Path("android/build.gradle.kts"); txt = p.read_text(); hook = "subprojects {\n    afterEvaluate {\n        extensions.findByName(\"android\")?.let { ext ->\n            if (ext is com.android.build.gradle.BaseExtension) {\n                val cur = ext.compileSdkVersion?.removePrefix(\"android-\")?.toIntOrNull() ?: 0\n                if (cur < 36) ext.compileSdkVersion(36)\n            }\n        }\n    }\n}\n"; target = "subprojects {\n    project.evaluationDependsOn"; p.write_text(txt.replace(target, hook + target, 1) if target in txt else txt + "\n" + hook)'
+          else
+            cp -f "${{ runner.temp }}/tpl/android/settings.gradle" android/settings.gradle
+            cp -f "${{ runner.temp }}/tpl/android/build.gradle" android/build.gradle
+            python3 -c 'from pathlib import Path; p = Path("android/build.gradle"); txt = p.read_text(); hook = "subprojects {\n    afterEvaluate { proj ->\n        if (proj.plugins.hasPlugin(\"com.android.library\")) {\n            proj.android {\n                compileSdk 36\n            }\n        }\n    }\n}\n"; target = "subprojects {\n    project.evaluationDependsOn"; p.write_text(txt.replace(target, hook + target, 1) if target in txt else txt + "\n" + hook)'
+          fi
+          chmod +x android/gradlew
+          cp -rn "${{ runner.temp }}/tpl/android/app/src/main/res/." android/app/src/main/res/
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Run unit & widget tests
+        run: flutter test
+
+      - name: Build release APK
+        run: flutter build apk --release
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: fruit-wholesale-pos-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error

@@ -1,0 +1,5 @@
+{
+    "editor.defaultFormatter": "google.geminicodeassist",
+    "geminicodeassist.agentDebugMode": true,
+    "geminicodeassist.agentYoloMode": true
+}

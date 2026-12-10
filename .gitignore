@@ -1,0 +1,26 @@
+# Flutter / Dart generated & build artifacts
+build/
+.dart_tool/
+.dart_tools/
+.widget_preview/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub-cache/
+.pub/
+
+# Android Gradle & local SDK paths
+android/.gradle/
+android/build/
+android/local.properties
+android/app/debug/
+android/app/profile/
+android/app/release/
+*.apk
+*.aab
+
+# IDE & OS files
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
