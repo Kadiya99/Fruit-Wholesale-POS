@@ -1,56 +1,128 @@
-# Fruit Wholesale Commission POS System (පළතුරු හෝල්සේල් POS පද්ධතිය)
+# 🥭 Fruit Wholesale POS (පළතුරු හෝල්සේල් POS පද්ධතිය)
 
-Offline-first Android POS application built with **Flutter**, **SQLite (`sqflite`)**, and **Wi-Fi ESC/POS Thermal Printing** (`GS v 0` raster bitmap rendering for Sinhala Unicode & custom monochrome thermal header images).
+![Version](https://img.shields.io/badge/version-1.1.1-1B7F4B)
+![Platform](https://img.shields.io/badge/platform-Android-3DDC84)
+![Flutter](https://img.shields.io/badge/built%20with-Flutter-02569B)
+![Languages](https://img.shields.io/badge/UI-%E0%B7%83%E0%B7%92%E0%B6%82%E0%B7%84%E0%B6%BD%20%7C%20English-orange)
 
-## Implemented Features
+An offline-first Android Point-of-Sale (POS) application built for Sri Lankan wholesale fruit markets (such as Dambulla Dedicated Economic Centre). Designed around the **10% commission wholesale model**, with full **Sinhala & English** UI, **Wi-Fi & Bluetooth ESC/POS thermal receipt printing**, **per-customer isolated Firebase Cloud Sync & Google Drive Backup**, and **offline-verifiable annual licensing**.
 
-1. **10% Commission Model & Vendor Stock-In (`lib/screens/vendors_screen.dart`, `lib/services/database_service.dart`)**
-   - Vendor registration (Name, Phone, Village/Area).
-   - Stock-In / Lot entry with auto-generated `LOT-YYYYMMDD-###` batch codes, fruit variety, weight (Kg), and crates/boxes.
-   - Vendor settlement with 10% shop commission deduction, 90% vendor share, optional Labor & Transport deductions, settlement history, thermal receipt, and PDF export.
+---
 
-2. **POS Billing (`lib/screens/pos_billing_screen.dart`)**
-   - Batch-level selection (shows remaining Kg per vendor lot and prevents overselling).
-   - Weight (Kg) × 1Kg unit price automatic calculation.
-   - Payment modes: **On Cash**, **Credit**, and **Partial Payment**.
-   - Credit limit warning when customer balance exceeds credit limit.
+## ✨ Key Features
 
-3. **Customer & Credit Ledger (`lib/screens/customers_screen.dart`)**
-   - Customer registration with Shop Name, Phone, and Credit Limit.
-   - Outstanding credit balances, invoice history, payment history, and thermal Credit Payment Receipt printing.
+### 1. POS Billing & Commission Engine
+- **Batch-Level Stock Selection**: Sell from active vendor lots in **KG** or **Boxes/Crates** (price per Box or per KG), with automatic stock deduction and oversell prevention.
+- **Automatic 10% Commission Split**: Automatically calculates shop commission (configurable %) and 90% vendor payable on every line item.
+- **Flexible Payment Modes**: Supports **Cash**, **Credit**, and **Partial Payment**, searchable customer picker, and automatic credit limit warnings.
+- **Quick Payments & Additional Charges** *(Full Access)*: Record standalone Labor Payments, Extra Credit Paid receipts, and per-bill Labor & Transport charges.
+- **Item Returns**: Process returns by KG or Boxes with Cash Refund or Credit Deduction and optional batch restocking.
 
-4. **Wi-Fi Thermal Printing & Sinhala Bitmap Rasterizer (`lib/services/receipt_renderer.dart`, `lib/services/thermal_printer_service.dart`)**
-   - Direct TCP/IP socket printing (`port 9100` by default) via `Socket.connect`.
-   - Auto-scales custom Thermal Header Image to `58mm` (`384px`) or `80mm` (`576px`).
-   - Renders Sinhala & English receipts as high-contrast monochrome bitmaps encoded to ESC/POS `GS v 0` commands (`0x1D 0x76 0x30`) so Sinhala Unicode prints cleanly on any standard ESC/POS printer.
-   - On-screen Receipt Preview & PDF export (`lib/widgets/receipt_preview_dialog.dart`, `lib/services/pdf_report_service.dart`).
+### 2. Vendor & Stock Management
+- Register vendors with Name, Phone, and Village/Area (displayed in brackets).
+- Stock-In lot management with auto-generated `LOT-YYYYMMDD-###` batch codes, dual-language Fruit Catalog management, stock editing, and automatic closing of sold-out lots.
+- **Vendor Settlement & Settlement History** *(Full Access)*: Deduct commission, labor, and transport fees; print settlement receipts or export PDF statements.
 
-5. **Reports, Branding & Backups (`lib/screens/reports_screen.dart`, `lib/screens/settings_screen.dart`, `lib/services/backup_service.dart`)**
-   - Daily Sales Report, Daily 10% Commission Report, Vendor Statement, and Customer Outstanding Report (with PDF export) — *Full Access*.
-   - Live **සිංහල / English** language switching.
-   - Upload & store **Company Logo** (App UI & PDF) and **Thermal Printer Header Image** (B&W receipts).
-   - Offline JSON Backup Export & Restore (available in Free Tier & Full Access).
+### 3. Customer & Credit Ledger
+- Track customer profiles, shop names, credit limits, outstanding balances, credit invoices, and payment history with printable Credit Payment receipts.
 
-6. **v1.1.0 Licensing, Phone Sign-In & Cloud Sync (`lib/screens/phone_signin_screen.dart`, `lib/services/license_service.dart`, `lib/services/firebase_sync_service.dart`, `lib/services/google_drive_backup_service.dart`)**
-   - Phone number sign-in screen displaying the device's `Settings.Secure.ANDROID_ID` with SMS instructions (`+94750750651`).
-   - Offline verifiable 365-day license keys (`YYYYMMDD-SIGNATURE`, SHA-256) generated by the companion **POS License (v1.0.0)** app.
-   - Leaving the license key empty continues in **Free Tier** mode; valid license unlocks **Full Access**.
-   - **Google Firebase Online Database Sync** (Cloud Firestore) and **Google Drive Cloud Backup & Restore** (Full Access).
+### 4. Wi-Fi & Bluetooth ESC/POS Thermal Printing
+- Supports both **Wi-Fi TCP/IP** (default port `9100`) and **Classic Bluetooth SPP** thermal printers (`58mm` / `384px` and `80mm` / `576px`).
+- **Sinhala Unicode Bitmap Rasterizer (`GS v 0`)**: Renders Sinhala & English receipts as sharp 1-bit monochrome bitmaps so Sinhala text prints cleanly on any standard ESC/POS printer.
+- Interactive **Test Print Preview** with live **Print Contrast** slider, custom Company Logo & B&W Thermal Header Image, configurable Bill Logo Size (`50% / 75% / 100%`), and styled bilingual Receipt Footers.
 
-## Firebase & Google Drive Configuration (Multi-Customer Isolated Cloud Sync)
-1. Create a Firebase project and register the Android app with package name `com.fruitpos.fruit_wholesale_pos` and your APK's **SHA-1 fingerprint** (viewable inside the app under **Settings → Cloud Setup Info (SHA-1)**).
-2. Enable **Authentication → Sign-in method → Google**, **Cloud Firestore**, and the **Google Drive API** in Google Cloud Console (set OAuth consent screen to **In Production** when distributing to customers).
-3. Publish the security rules in `POS/firestore.rules` in Firebase Console → **Firestore Database → Rules** so every customer's data under `pos_accounts/{userId}` is strictly isolated to their own Google/Firebase UID.
-4. Place `google-services.json` at `POS/android/app/google-services.json` (or import it inside Settings via **Import JSON**). The Gradle build automatically applies the `com.google.gms.google-services` plugin when this file is present.
+### 5. Reports & Analytics *(Full Access)*
+- Daily Sales Report, Daily Commission Breakdown, Vendor Statement, and Customer Outstanding Report with date picker and **PDF sharing**.
 
-## How to Build & Run (once Flutter & Android SDK are installed)
+### 6. Cloud Sync, Backups & Multi-Customer Privacy
+- **Offline JSON Backup & Restore** *(Free Tier & Full Access)*: Export and restore the entire SQLite database, settings, and branding images locally.
+- **Google Firebase Online Sync** *(Full Access)*: Sync and restore your database with Cloud Firestore, including optional background **Auto-Sync**.
+- **Google Drive Cloud Backup & Restore** *(Full Access)*: Upload and restore `fruit_pos_backup_*.json` files in each customer's own private Google Drive.
+- **Strict Per-Customer Isolation**: Authenticated via **Firebase Google Auth (`uid`)** and protected by [`firestore.rules`](firestore.rules) (`pos_accounts/{userId}`), ensuring no two shops can ever view, overwrite, or collide with each other's backups.
 
-1. Install **Flutter SDK** (3.22+) and **Android Studio / Android SDK** (API 34).
-2. Add `android/local.properties` (automatically created by `flutter pub get` / Android Studio) pointing to your `flutter.sdk` and `sdk.dir`.
-3. Run from `D:\Harshana\Desktop\POS`:
-   ```powershell
-   flutter pub get
-   flutter test
-   flutter build apk --release
-   ```
-4. Connect an Android phone/tablet via USB (or install the generated `build/app/outputs/flutter-apk/app-release.apk`) and configure your Wi-Fi Thermal Printer Static IP & Port in **Settings**.
+### 7. Phone Sign-In, Offline Licensing & Diagnostics
+- **Phone Sign-In Screen**: Automatically reads and displays the device's unique **Device ID** (`Settings.Secure.ANDROID_ID`, Android 10+ compliant) with one-tap Copy and SMS request button (`+94750750651`).
+- **Offline 365-Day License Keys**: Verifies keys formatted as `YYYYMMDD-SIGNATURE` (first 16 uppercase hex characters of `SHA-256(DeviceID + YYYYMMDD + SecretSalt)`) completely offline—generated by the companion **POS License (v1.0.0)** Android app.
+- **App Logs & Diagnostics**: Built-in rolling log viewer (Dashboard Drawer & Settings) with level filters (`All / Errors / Warnings / Info`), keyword search, copy, `.txt` export/share, and clear.
+- **Extras**: Quick Initial Setup Wizard, Day/Night theme toggle, live `සිංහල / English` switching, PIN App Lock, and configurable Auto-Refresh interval.
+
+---
+
+## 🔐 Free Tier vs. Full Access
+
+| Feature | Free Tier | Full Access (Annual License) |
+| :--- | :---: | :---: |
+| Dashboard & KPIs | ✅ | ✅ |
+| Core POS Billing (Cash / Credit / Partial) | ✅ | ✅ |
+| Vendors & Stock-In Purchases (KG / Boxes) | ✅ | ✅ |
+| Customers, Credit Ledger & Item Returns | ✅ | ✅ |
+| Wi-Fi & Bluetooth Thermal Printing | ✅ | ✅ |
+| Offline JSON Backup & Restore | ✅ | ✅ |
+| App Logs & Diagnostics | ✅ | ✅ |
+| Quick Payments & Additional Charges (POS) | 🔒 | ✅ |
+| Vendor Settlement & Settlement History | 🔒 | ✅ |
+| Reports & PDF Analytics | 🔒 | ✅ |
+| Multiple Phone Numbers | 🔒 *(Single only)* | ✅ |
+| Auto-Refresh Interval | 🔒 | ✅ |
+| Receipt Footer Styling & Bill Logo Size | 🔒 | ✅ |
+| PIN App Lock | 🔒 | ✅ |
+| Firebase Online Sync & Google Drive Cloud Backup | 🔒 | ✅ |
+
+> Leave the **License Key** field empty on the Phone Sign-In screen and tap **Continue** to use **Free Tier** mode. Enter a valid annual key at any time from **Settings → Account & License** to unlock **Full Access** for 365 days.
+
+---
+
+## ☁️ Cloud Setup (Firebase & Google Drive)
+
+1. **Firebase Project & Android App**:
+   - Register package `com.fruitpos.fruit_wholesale_pos` in [Firebase Console](https://console.firebase.google.com/) along with your APK's **SHA-1 fingerprint** (viewable inside the app via **Settings → Online Backups & Cloud Sync → Cloud Setup Info (SHA-1)**).
+   - Enable **Authentication → Sign-in method → Google**.
+   - Create a **Cloud Firestore** database and publish [`firestore.rules`](firestore.rules) under **Firestore Database → Rules**.
+   - Download `google-services.json` and place it at `android/app/google-services.json` (or import it at runtime in Settings via **Import JSON**).
+2. **Google Drive API**:
+   - In [Google Cloud Console](https://console.cloud.google.com/), enable **Google Drive API** for the same project.
+   - Configure **OAuth consent screen** and publish to **In Production** when distributing to customers.
+3. **Consistent CI Signing Key (GitHub Actions)**:
+   - Store your base64-encoded keystore in GitHub Repository Secrets as `ANDROID_DEBUG_KEYSTORE_B64` so every APK built by [`.github/workflows/build-apk.yml`](.github/workflows/build-apk.yml) retains the exact same SHA-1 fingerprint across releases.
+
+---
+
+## 📁 Project Structure
+
+```text
+lib/
+├── main.dart                     # App entry, lifecycle lock, global error logging & shell
+├── l10n/app_strings.dart         # Bilingual Sinhala / English strings
+├── models/                       # Sale, FruitBatch, Vendor, Customer, ShopSettings, etc.
+├── providers/app_state.dart      # ChangeNotifier state, license gating & cloud sync triggers
+├── screens/                      # Dashboard, POS Billing, Vendors, Customers, Reports,
+│                                 # Returns, Phone Sign-In, Pre-Setup, Lock, Settings, Logs
+├── services/                     # SQLite DB, LicenseService, DeviceIdService, FirebaseSync,
+│                                 # GoogleDriveBackup, BackupService, ThermalPrinter,
+│                                 # ReceiptRenderer, PdfReportService, AppLogService
+└── widgets/                      # LicenseGate, ReceiptPreviewDialog, ShopLogoAvatar
+android/                          # Native Android channels (Bluetooth SPP, ANDROID_ID, SHA-1, SMS)
+firestore.rules                   # Per-user Firestore security rules (pos_accounts/{userId})
+test/pos_logic_test.dart          # Unit tests for billing, printing, licensing, cloud & logs
+```
+
+---
+
+## 🛠️ Build & Test
+
+### Prerequisites
+- **Flutter SDK** `3.22+` (tested on Flutter `3.50.2` / Dart `3.14.2`)
+- **Java 17–21** & **Android SDK**
+
+### Commands
+```powershell
+flutter pub get
+flutter analyze
+flutter test
+flutter build apk --release
+```
+
+The release APK is generated at:
+`build/app/outputs/flutter-apk/app-release.apk`
+
+Pushing to `main` also triggers the automated GitHub Actions workflow ([`.github/workflows/build-apk.yml`](.github/workflows/build-apk.yml)), which runs `flutter test` and uploads `fruit-wholesale-pos-apk` as a build artifact.
