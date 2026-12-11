@@ -90,6 +90,21 @@ class _PhoneSignInScreenState extends State<PhoneSignInScreen> {
       );
       if (!mounted) return;
 
+      if (cloud != null && cloud.isRevoked) {
+        await state.revokeLocalLicense();
+        if (!mounted) return;
+        setState(() {
+          _licenseCtrl.clear();
+          _checkingCloud = false;
+          _infoText = null;
+          _errorText = s.t(
+            'ඔබගේ බලපත්‍ර සැලසුම පරිපාලක විසින් ඉවත් කර ඇත.',
+            'Your license plan has been removed by admin. Contact +94750750651 to renew.',
+          );
+        });
+        return;
+      }
+
       if (cloud != null && cloud.licenseKey.trim().isNotEmpty) {
         final rawKey = cloud.licenseKey.trim().toUpperCase();
         final check = LicenseService.verifyLicenseKey(
@@ -211,10 +226,15 @@ class _PhoneSignInScreenState extends State<PhoneSignInScreen> {
 
       if (result.isFullAccess) {
         final msg = key.isEmpty
-            ? s.t(
-                'Firebase වෙතින් බලපත්‍රය ස්වයංක්‍රීයව තහවුරු විය! Full Access සක්‍රීයයි.',
-                'License verified automatically from Firebase! Full Access unlocked.',
-              )
+            ? (result.daysRemaining <= 7
+                ? s.t(
+                    'දින 7ක නොමිලේ අත්හදා බැලීම (7-Day Free Trial) ස්වයංක්‍රීයව සක්‍රීය විය!',
+                    '7-Day Free Trial activated automatically! Enjoy Full Access.',
+                  )
+                : s.t(
+                    'Firebase වෙතින් බලපත්‍රය ස්වයංක්‍රීයව තහවුරු විය! Full Access සක්‍රීයයි.',
+                    'License verified automatically from Firebase! Full Access unlocked.',
+                  ))
             : s.fullAccessUnlocked;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(

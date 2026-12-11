@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../l10n/app_strings.dart';
 import '../models/customer.dart';
@@ -107,37 +108,73 @@ class AppState extends ChangeNotifier {
     );
     _isLoading = false;
     notifyListeners();
-    // Quietly check Firebase for newly issued license if signed in on Free Tier
-    if (isPhoneSignedIn && !isFullAccess) {
+    // Quietly sync license status with Firebase on startup (auto-unlocks issued/upgraded plans & enforces revocations)
+    if (isPhoneSignedIn) {
       unawaited(checkCloudLicenseSilently());
     }
   }
 
-  /// Checks Firebase `pos_licenses/{deviceId}` in background and auto-unlocks Full Access
-  /// if the admin issued a license via POS License or a previous license was saved.
+  /// Syncs license state with Firebase `pos_licenses/{deviceId}` in background:
+  /// - Auto-unlocks Full Access if admin issued or upgraded a plan.
+  /// - Reverts to Free Tier if admin revoked/removed the plan.
+  /// - Never disrupts local offline license when offline.
   Future<bool> checkCloudLicenseSilently() async {
-    final cloud = await FirebaseLicenseService.fetchLicenseForDevice(
+    final lookup = await FirebaseLicenseService.lookupLicenseForDevice(
       deviceId: _deviceId,
     );
-    if (cloud == null || cloud.licenseKey.trim().isEmpty) return false;
+    if (!lookup.reachable) return false;
+    final cloud = lookup.record;
+    if (cloud == null) return false;
+
+    if (cloud.isRevoked) {
+      if (_settings.licenseKey.isNotEmpty) {
+        await revokeLocalLicense();
+      }
+      return false;
+    }
+
+    if (cloud.licenseKey.trim().isEmpty) return false;
     final verified = LicenseService.verifyLicenseKey(
       deviceId: _deviceId,
       licenseKey: cloud.licenseKey,
     );
     if (!verified.isFullAccess) return false;
-    _settings = _settings.copyWith(
-      licenseKey: verified.normalizedKey ?? cloud.licenseKey.trim().toUpperCase(),
-    );
+
+    final nextKey = verified.normalizedKey ?? cloud.licenseKey.trim().toUpperCase();
+    if (_settings.licenseKey.trim().toUpperCase() == nextKey && isFullAccess) {
+      return true;
+    }
+
+    _settings = _settings.copyWith(licenseKey: nextKey);
     _recomputeLicense();
     await _settingsService.saveSettings(_settings);
     _configureAutoRefreshTimer();
     AppLogService.instance.info(
       'LicenseCloud',
-      'Auto-activated Full Access from Firebase',
-      details: 'DeviceID: $_deviceId | Days left: ${_licenseResult.daysRemaining}',
+      'Synced active license from Firebase',
+      details: 'DeviceID: $_deviceId | Plan: ${cloud.planLabel} | Days left: ${_licenseResult.daysRemaining}',
     );
     notifyListeners();
     return true;
+  }
+
+  Future<void> revokeLocalLicense() async {
+    _settings = _settings.copyWith(
+      licenseKey: '',
+      phones: _settings.phones.isNotEmpty ? [_settings.phones.first] : const [],
+      autoRefreshSeconds: 0,
+      appLockEnabled: false,
+    );
+    _isLocked = false;
+    _recomputeLicense();
+    await _settingsService.saveSettings(_settings);
+    _configureAutoRefreshTimer();
+    AppLogService.instance.warn(
+      'LicenseCloud',
+      'License plan removed/revoked by admin — reverted to Free Tier',
+      details: 'DeviceID: $_deviceId',
+    );
+    notifyListeners();
   }
 
   void _recomputeLicense() {
@@ -198,23 +235,70 @@ class AppState extends ChangeNotifier {
   }) async {
     final trimmedPhone = phone.trim();
     String effectiveKey = licenseKey.trim();
+    String cloudStatusOverride = '';
+    int cloudPlanDays = 0;
+    String cloudPlanLabel = '';
+    bool markTrialUsed = false;
 
-    // If user left License Key empty (e.g. after reinstall or remote issuance),
-    // automatically check Firebase DB for an active license bound to this Device ID!
+    final prefs = await SharedPreferences.getInstance();
+    final localTrialUsed = prefs.getBool('free_trial_used') ?? false;
+
+    // If user left License Key empty (new user or reinstall), check Firebase DB first:
+    // 1. Existing valid key -> auto-activate.
+    // 2. Revoked / trial already used -> Free Tier.
+    // 3. Brand-new user -> automatically grant 7-Day Free Trial once!
     if (effectiveKey.isEmpty) {
-      final cloud = await FirebaseLicenseService.fetchLicenseForDevice(
+      final lookup = await FirebaseLicenseService.lookupLicenseForDevice(
         deviceId: _deviceId,
       );
-      if (cloud != null && cloud.licenseKey.trim().isNotEmpty) {
+      final cloud = lookup.record;
+
+      if (cloud != null && cloud.isRevoked) {
+        await prefs.setBool('free_trial_used', true);
+      } else if (cloud != null && cloud.licenseKey.trim().isNotEmpty) {
         final cloudCheck = LicenseService.verifyLicenseKey(
           deviceId: _deviceId,
           licenseKey: cloud.licenseKey,
         );
         if (cloudCheck.isFullAccess) {
-          effectiveKey = cloudCheck.normalizedKey ?? cloud.licenseKey.trim().toUpperCase();
+          effectiveKey =
+              cloudCheck.normalizedKey ?? cloud.licenseKey.trim().toUpperCase();
+          cloudStatusOverride = cloud.status;
+          cloudPlanDays = cloud.planDays;
+          cloudPlanLabel = cloud.planLabel;
+          markTrialUsed = cloud.trialUsed;
+          if (cloud.trialUsed) await prefs.setBool('free_trial_used', true);
           AppLogService.instance.info(
             'LicenseCloud',
             'Found valid license in Firebase during Phone Sign-In',
+            details: 'DeviceID: $_deviceId | Phone: $trimmedPhone',
+          );
+        } else {
+          // Existing cloud key expired -> trial already used
+          await prefs.setBool('free_trial_used', true);
+          markTrialUsed = true;
+        }
+      } else {
+        // No active key in Firebase -> eligible for automatic 7-Day Free Trial ONLY if brand new!
+        final cloudTrialUsed = cloud?.trialUsed ?? false;
+        final eligibleForAutoTrial = !localTrialUsed &&
+            !cloudTrialUsed &&
+            (lookup.notFound ||
+                (cloud != null && !cloud.isRevoked) ||
+                (!lookup.reachable && _settings.licenseKey.isEmpty));
+        if (eligibleForAutoTrial) {
+          effectiveKey = LicenseService.generateLicenseKey(
+            deviceId: _deviceId,
+            durationDays: LicenseService.freeTrialDays,
+          );
+          cloudStatusOverride = 'trial';
+          cloudPlanDays = LicenseService.freeTrialDays;
+          cloudPlanLabel = '7-Day Free Trial';
+          markTrialUsed = true;
+          await prefs.setBool('free_trial_used', true);
+          AppLogService.instance.info(
+            'License',
+            'Automatically activated 7-Day Free Trial for new user',
             details: 'DeviceID: $_deviceId | Phone: $trimmedPhone',
           );
         }
@@ -246,7 +330,6 @@ class AppState extends ChangeNotifier {
       await _settingsService.saveSettings(_settings);
       _configureAutoRefreshTimer();
 
-      // Save active license to Firebase so reinstalls auto-recover Full Access
       final expStr = result.expiryDate != null
           ? '${result.expiryDate!.year.toString().padLeft(4, '0')}-${result.expiryDate!.month.toString().padLeft(2, '0')}-${result.expiryDate!.day.toString().padLeft(2, '0')}'
           : '';
@@ -255,6 +338,10 @@ class AppState extends ChangeNotifier {
         phone: trimmedPhone,
         licenseKey: normalizedKey,
         expiryDate: expStr,
+        statusOverride: cloudStatusOverride,
+        planDays: cloudPlanDays,
+        planLabel: cloudPlanLabel,
+        trialUsed: markTrialUsed || localTrialUsed,
       ));
 
       AppLogService.instance.info(
@@ -267,7 +354,7 @@ class AppState extends ChangeNotifier {
       return _licenseResult;
     }
 
-    // No license key entered & none found in Firebase -> register pending user in Firebase & continue Free Tier
+    // No license key & trial already used/revoked -> Free Tier
     final updatedPhones = _mergeSignInPhone(_settings.phones, trimmedPhone);
     _settings = _settings.copyWith(
       signedInPhone: trimmedPhone,
@@ -285,6 +372,7 @@ class AppState extends ChangeNotifier {
       deviceId: _deviceId,
       phone: trimmedPhone,
       licenseKey: '',
+      trialUsed: true,
     ));
     AppLogService.instance.info(
       'License',

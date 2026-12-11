@@ -12,7 +12,11 @@ class CloudLicenseRecord {
   final String platform;
   final String appVersion;
   final String licenseKey;
-  final String status; // pending | issued
+  final String status; // pending | trial | issued | revoked
+  final int planDays;
+  final String planLabel;
+  final bool trialUsed;
+  final String comment;
   final String expiryDate;
   final String requestedAt;
   final String issuedAt;
@@ -25,10 +29,29 @@ class CloudLicenseRecord {
     this.appVersion = '1.1.3',
     this.licenseKey = '',
     this.status = 'pending',
+    this.planDays = 0,
+    this.planLabel = '',
+    this.trialUsed = false,
+    this.comment = '',
     this.expiryDate = '',
     this.requestedAt = '',
     this.issuedAt = '',
     this.updatedAt = '',
+  });
+
+  bool get isRevoked => status == 'revoked';
+  bool get isTrial => status == 'trial';
+}
+
+class CloudLicenseLookupResult {
+  final CloudLicenseRecord? record;
+  final bool notFound;
+  final bool reachable;
+
+  const CloudLicenseLookupResult({
+    this.record,
+    this.notFound = false,
+    this.reachable = false,
   });
 }
 
@@ -62,47 +85,70 @@ class FirebaseLicenseService {
     );
   }
 
-  /// Fetches the license record for this device from Firebase Firestore.
-  /// Returns null if offline, unreachable, or not found.
-  static Future<CloudLicenseRecord?> fetchLicenseForDevice({
+  /// Detailed lookup distinguishing between 404 (brand-new user), existing record, and offline.
+  static Future<CloudLicenseLookupResult> lookupLicenseForDevice({
     required String deviceId,
   }) async {
     final normId = LicenseService.normalizeDeviceId(deviceId);
-    if (normId.isEmpty) return null;
+    if (normId.isEmpty) {
+      return const CloudLicenseLookupResult(reachable: false);
+    }
     try {
       final projectId = await _resolveProjectId();
       final res = await http.get(_docUri(projectId, normId)).timeout(_timeout);
-      if (res.statusCode == 404) return null;
+      if (res.statusCode == 404) {
+        return const CloudLicenseLookupResult(notFound: true, reachable: true);
+      }
       if (res.statusCode >= 400) {
         AppLogService.instance.warn(
           'LicenseCloud',
           'Firestore license check returned HTTP ${res.statusCode}',
           details: res.body,
         );
-        return null;
+        return const CloudLicenseLookupResult(reachable: false);
       }
       final decoded = jsonDecode(res.body);
-      if (decoded is! Map<String, dynamic>) return null;
+      if (decoded is! Map<String, dynamic>) {
+        return const CloudLicenseLookupResult(reachable: false);
+      }
       final fields = decoded['fields'];
-      if (fields is! Map<String, dynamic>) return null;
-      return _parseRecord(fields, normId);
+      if (fields is! Map<String, dynamic>) {
+        return const CloudLicenseLookupResult(notFound: true, reachable: true);
+      }
+      return CloudLicenseLookupResult(
+        record: _parseRecord(fields, normId),
+        notFound: false,
+        reachable: true,
+      );
     } catch (e) {
       AppLogService.instance.warn(
         'LicenseCloud',
         'Could not check Firebase license (offline or unreachable)',
         details: '$e',
       );
-      return null;
+      return const CloudLicenseLookupResult(reachable: false);
     }
   }
 
-  /// Saves/registers a device license (either an active `issued` key or a `pending`
-  /// new-user request so it appears immediately in the POS License admin app).
+  /// Fetches the license record for this device from Firebase Firestore.
+  static Future<CloudLicenseRecord?> fetchLicenseForDevice({
+    required String deviceId,
+  }) async {
+    final res = await lookupLicenseForDevice(deviceId: deviceId);
+    return res.record;
+  }
+
+  /// Saves/registers a device license (active `issued` key, automatic `trial` key,
+  /// or `pending` request) while preserving any admin `comment` and `trial_used` flag.
   static Future<bool> upsertLicenseRecord({
     required String deviceId,
     required String phone,
     String licenseKey = '',
     String expiryDate = '',
+    String statusOverride = '',
+    int planDays = 0,
+    String planLabel = '',
+    bool trialUsed = false,
     String appVersion = '1.1.3',
     String platform = 'android',
   }) async {
@@ -116,18 +162,34 @@ class FirebaseLicenseService {
       final projectId = await _resolveProjectId();
       final existing = await fetchLicenseForDevice(deviceId: normId);
 
-      // Never overwrite an already-issued valid license in Firebase with an empty pending record
-      if (!isIssued &&
-          existing != null &&
-          existing.licenseKey.trim().isNotEmpty) {
-        final check = LicenseService.verifyLicenseKey(
-          deviceId: normId,
-          licenseKey: existing.licenseKey,
-        );
-        if (check.isFullAccess) {
-          return true;
+      // Never overwrite an already-issued valid license (or revoked status) with an empty pending record
+      if (!isIssued && existing != null) {
+        if (existing.isRevoked) return true;
+        if (existing.licenseKey.trim().isNotEmpty) {
+          final check = LicenseService.verifyLicenseKey(
+            deviceId: normId,
+            licenseKey: existing.licenseKey,
+          );
+          if (check.isFullAccess) {
+            return true;
+          }
         }
       }
+
+      final effectiveStatus = statusOverride.isNotEmpty
+          ? statusOverride
+          : (isIssued ? 'issued' : 'pending');
+      final effectiveTrialUsed =
+          trialUsed || effectiveStatus == 'trial' || (existing?.trialUsed ?? false);
+      final effectivePlanDays = planDays > 0
+          ? planDays
+          : (existing != null && existing.planDays > 0 ? existing.planDays : 0);
+      final effectivePlanLabel = planLabel.isNotEmpty
+          ? planLabel
+          : (existing != null && existing.planLabel.isNotEmpty
+              ? existing.planLabel
+              : (effectiveStatus == 'trial' ? '7-Day Free Trial' : ''));
+      final preservedComment = existing?.comment ?? '';
 
       final fields = <String, dynamic>{
         'device_id': _strVal(normId),
@@ -136,7 +198,11 @@ class FirebaseLicenseService {
         'platform': _strVal(platform),
         'app_version': _strVal(appVersion),
         'license_key': _strVal(cleanKey),
-        'status': _strVal(isIssued ? 'issued' : 'pending'),
+        'status': _strVal(effectiveStatus),
+        'plan_days': {'integerValue': '$effectivePlanDays'},
+        'plan_label': _strVal(effectivePlanLabel),
+        'trial_used': {'booleanValue': effectiveTrialUsed},
+        'comment': _strVal(preservedComment),
         'expiry_date': _strVal(expiryDate),
         'requested_at': _strVal(
           existing != null && existing.requestedAt.isNotEmpty
@@ -172,9 +238,7 @@ class FirebaseLicenseService {
 
       AppLogService.instance.info(
         'LicenseCloud',
-        isIssued
-            ? 'Saved active license to Firebase'
-            : 'Registered pending license request in Firebase',
+        'Saved license status "$effectiveStatus" to Firebase',
         details: 'DeviceID: $normId | Phone: ${phone.trim()}',
       );
       return true;
@@ -198,6 +262,25 @@ class FirebaseLicenseService {
     return '';
   }
 
+  static int _readInt(Map<String, dynamic> fields, String key) {
+    final v = fields[key];
+    if (v is Map && v['integerValue'] != null) {
+      return int.tryParse(v['integerValue'].toString()) ?? 0;
+    }
+    if (v is Map && v['doubleValue'] != null) {
+      return (v['doubleValue'] as num).toInt();
+    }
+    return 0;
+  }
+
+  static bool _readBool(Map<String, dynamic> fields, String key) {
+    final v = fields[key];
+    if (v is Map && v['booleanValue'] is bool) {
+      return v['booleanValue'] as bool;
+    }
+    return false;
+  }
+
   static CloudLicenseRecord _parseRecord(
     Map<String, dynamic> fields,
     String fallbackId,
@@ -214,6 +297,10 @@ class FirebaseLicenseService {
       status: _readStr(fields, 'status').isNotEmpty
           ? _readStr(fields, 'status')
           : 'pending',
+      planDays: _readInt(fields, 'plan_days'),
+      planLabel: _readStr(fields, 'plan_label'),
+      trialUsed: _readBool(fields, 'trial_used'),
+      comment: _readStr(fields, 'comment'),
       expiryDate: _readStr(fields, 'expiry_date'),
       requestedAt: _readStr(fields, 'requested_at'),
       issuedAt: _readStr(fields, 'issued_at'),

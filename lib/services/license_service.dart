@@ -41,8 +41,11 @@ class LicenseService {
   /// SMS number customers send their Device ID to for annual license activation.
   static const String licenseSmsNumber = '+94750750651';
 
-  /// Annual license validity window in days.
+  /// Default annual license validity window in days.
   static const int licenseValidityDays = 365;
+
+  /// Automatic free trial duration for brand-new users.
+  static const int freeTrialDays = 7;
 
   static String normalizeDeviceId(String raw) => raw.trim().toUpperCase();
 
@@ -66,10 +69,11 @@ class LicenseService {
   static String generateLicenseKey({
     required String deviceId,
     DateTime? referenceDate,
+    int durationDays = licenseValidityDays,
   }) {
     final base = referenceDate ?? DateTime.now();
     final expiry = DateTime(base.year, base.month, base.day)
-        .add(const Duration(days: licenseValidityDays));
+        .add(Duration(days: durationDays));
     final yyyymmdd = formatYyyyMmDd(expiry);
     final sig = computeSignature(deviceId: deviceId, expiryYyyymmdd: yyyymmdd);
     return '$yyyymmdd-$sig';
