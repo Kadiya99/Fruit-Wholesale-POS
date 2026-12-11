@@ -192,6 +192,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onDestroy() {
         unregisterActiveUsbReceiver()
+        executor.shutdownNow()
         super.onDestroy()
     }
 
@@ -250,8 +251,8 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun friendlyUsbName(device: UsbDevice): String {
-        val prod = device.productName?.trim().orEmpty()
-        val mfg = device.manufacturerName?.trim().orEmpty()
+        val prod = try { device.productName?.trim().orEmpty() } catch (_: SecurityException) { "" }
+        val mfg = try { device.manufacturerName?.trim().orEmpty() } catch (_: SecurityException) { "" }
         if (prod.isNotEmpty()) return prod
         if (mfg.isNotEmpty()) return "$mfg USB Printer"
         return "USB Printer (%04X:%04X)".format(device.vendorId, device.productId)
@@ -330,9 +331,11 @@ class MainActivity : FlutterActivity() {
         }
 
         unregisterActiveUsbReceiver()
+        var replied = false
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
-                if (intent?.action != ACTION_USB_PERMISSION) return
+                if (intent?.action != ACTION_USB_PERMISSION || replied) return
+                replied = true
                 unregisterActiveUsbReceiver()
                 val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
                 @Suppress("DEPRECATION")

@@ -188,6 +188,7 @@ class _PhoneSignInScreenState extends State<PhoneSignInScreen> {
     setState(() {
       _submitting = true;
       _errorText = null;
+      _infoText = null;
     });
 
     try {
@@ -452,8 +453,11 @@ class _PhoneSignInScreenState extends State<PhoneSignInScreen> {
                             border: const OutlineInputBorder(),
                           ),
                           onChanged: (_) {
-                            if (_errorText != null) {
-                              setState(() => _errorText = null);
+                            if (_errorText != null || _infoText != null) {
+                              setState(() {
+                                _errorText = null;
+                                _infoText = null;
+                              });
                             }
                           },
                         ),
