@@ -137,6 +137,15 @@ class ReceiptRenderer {
     return '$fruit ($batchCode)';
   }
 
+  static bool _isWalkInCustomer(int? customerId, String customerName) {
+    if (customerId == null) return true;
+    final norm = customerName.trim().toLowerCase();
+    return norm.isEmpty ||
+        norm == 'walk-in customer' ||
+        norm == 'walk-in' ||
+        norm == 'සාමාන්‍ය ගැනුම්කරු';
+  }
+
   static Future<RenderedReceipt> renderSaleReceipt({
     required Sale sale,
     required ShopSettings settings,
@@ -153,12 +162,14 @@ class ReceiptRenderer {
       '${strings.date}: ${_dateFmt.format(sale.createdAt)}',
       '${strings.time}: ${_timeFmt.format(sale.createdAt)}',
     ));
-    lines.add(_TextLine(
-      sale.customerName,
-      fontSize: width > 400 ? 24 : 18,
-      bold: true,
-      align: TextAlign.center,
-    ));
+    if (!_isWalkInCustomer(sale.customerId, sale.customerName)) {
+      lines.add(_TextLine(
+        sale.customerName,
+        fontSize: width > 400 ? 24 : 18,
+        bold: true,
+        align: TextAlign.center,
+      ));
+    }
     lines.add(_Divider());
 
     lines.add(_ItemRowLine(
@@ -416,12 +427,14 @@ class ReceiptRenderer {
       '${strings.date}: ${_dateFmt.format(saleReturn.createdAt)}',
       '${strings.time}: ${_timeFmt.format(saleReturn.createdAt)}',
     ));
-    lines.add(_TextLine(
-      saleReturn.customerName,
-      fontSize: width > 400 ? 24 : 18,
-      bold: true,
-      align: TextAlign.center,
-    ));
+    if (!_isWalkInCustomer(saleReturn.customerId, saleReturn.customerName)) {
+      lines.add(_TextLine(
+        saleReturn.customerName,
+        fontSize: width > 400 ? 24 : 18,
+        bold: true,
+        align: TextAlign.center,
+      ));
+    }
     lines.add(_Divider());
     lines.add(_ItemRowLine(
       col1: strings.rcItem,

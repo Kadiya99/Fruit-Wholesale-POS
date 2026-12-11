@@ -167,6 +167,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> refreshAll() async {
+    await _db.reconcileAllCustomerBills();
     _fruits = await _db.getFruitCatalog();
     _vendors = await _db.getVendors();
     _allBatches = await _db.getBatches();

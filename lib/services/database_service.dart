@@ -881,10 +881,13 @@ class DatabaseService {
             double.parse((weightKg * item.unitPrice).toStringAsFixed(2));
       }
 
+      final ratio = item.lineTotal > 0.0001
+          ? (returnAmount / item.lineTotal).clamp(0.0, 1.0)
+          : 0.0;
       final commissionReversed = double.parse(
-          (returnAmount * (commissionPercent / 100.0)).toStringAsFixed(2));
-      final vendorDeducted =
-          double.parse((returnAmount - commissionReversed).toStringAsFixed(2));
+          (item.commissionAmount * ratio).toStringAsFixed(2));
+      final vendorDeducted = double.parse(
+          (item.vendorAmount * ratio).toStringAsFixed(2));
 
       final saleReturn = SaleReturn(
         returnNo: returnNo,
@@ -969,29 +972,7 @@ class DatabaseService {
             where: 'id = ?',
             whereArgs: [sale.customerId],
           );
-        }
-        // Also reflect the credit reduction on the original sale record
-        if (sale.id != null) {
-          final saleRows = await txn.query(
-            'sales',
-            columns: ['balance_amount', 'settled_credit_amount'],
-            where: 'id = ?',
-            whereArgs: [sale.id],
-          );
-          if (saleRows.isNotEmpty) {
-            final origBal =
-                (saleRows.first['balance_amount'] as num).toDouble();
-            final settled =
-                (saleRows.first['settled_credit_amount'] as num?)?.toDouble() ??
-                    0.0;
-            final nextSettled = (settled + returnAmount).clamp(0.0, origBal);
-            await txn.update(
-              'sales',
-              {'settled_credit_amount': nextSettled},
-              where: 'id = ?',
-              whereArgs: [sale.id],
-            );
-          }
+          await _reconcileCustomerBills(txn, sale.customerId!, newBal);
         }
       }
 
@@ -1167,34 +1148,9 @@ class DatabaseService {
         whereArgs: [customer.id],
       );
 
-      // Automatically apply the credit settlement across this customer's unpaid bills (oldest first)
-      // so Recent Bills immediately reflects updated due balances without double-counting daily cash.
-      double toAllocate = amount;
-      if (toAllocate > 0.001) {
-        final unpaidSales = await txn.rawQuery('''
-          SELECT id, balance_amount, COALESCE(settled_credit_amount, 0) AS settled_credit_amount
-          FROM sales
-          WHERE customer_id = ? AND (balance_amount - COALESCE(settled_credit_amount, 0)) > 0.001
-          ORDER BY created_at ASC, id ASC
-        ''', [customer.id]);
-
-        for (final row in unpaidSales) {
-          if (toAllocate <= 0.001) break;
-          final saleId = row['id'] as int;
-          final bal = (row['balance_amount'] as num).toDouble();
-          final settled = (row['settled_credit_amount'] as num).toDouble();
-          final openDue = (bal - settled).clamp(0.0, bal);
-          final applied = toAllocate < openDue ? toAllocate : openDue;
-          final newSettled = double.parse((settled + applied).toStringAsFixed(2));
-          await txn.update(
-            'sales',
-            {'settled_credit_amount': newSettled},
-            where: 'id = ?',
-            whereArgs: [saleId],
-          );
-          toAllocate -= applied;
-        }
-      }
+      // Reconcile this customer's credit bills against their actual remaining balance
+      // (newest bills retain up to `remaining` due; older bills & all bills when remaining == 0 are marked Settled).
+      await _reconcileCustomerBills(txn, customer.id!, remaining);
 
       return CreditPayment(
         id: id,
@@ -1208,6 +1164,52 @@ class DatabaseService {
         paidAt: payment.paidAt,
       );
     });
+  }
+
+  /// Ensures a customer's credit bills (`settled_credit_amount`) always match their
+  /// actual `customers.outstanding_balance`. Walks newest-first keeping up to `outstandingBalance`
+  /// open; when `outstandingBalance <= 0`, every bill is marked Settled.
+  Future<void> _reconcileCustomerBills(
+    DatabaseExecutor executor,
+    int customerId,
+    double outstandingBalance,
+  ) async {
+    final salesRows = await executor.rawQuery('''
+      SELECT id, balance_amount, COALESCE(settled_credit_amount, 0) AS settled_credit_amount
+      FROM sales
+      WHERE customer_id = ? AND balance_amount > 0.001
+      ORDER BY created_at DESC, id DESC
+    ''', [customerId]);
+
+    double leftOpen = outstandingBalance.clamp(0.0, double.infinity);
+    for (final row in salesRows) {
+      final saleId = row['id'] as int;
+      final bal = (row['balance_amount'] as num).toDouble();
+      final curSettled = (row['settled_credit_amount'] as num).toDouble();
+      final desiredOpen = leftOpen >= bal ? bal : leftOpen;
+      final desiredSettled =
+          double.parse((bal - desiredOpen).clamp(0.0, bal).toStringAsFixed(2));
+      leftOpen = (leftOpen - desiredOpen).clamp(0.0, double.infinity);
+      if ((curSettled - desiredSettled).abs() > 0.009) {
+        await executor.update(
+          'sales',
+          {'settled_credit_amount': desiredSettled},
+          where: 'id = ?',
+          whereArgs: [saleId],
+        );
+      }
+    }
+  }
+
+  /// Self-heals any legacy credit bills whose customer balance was already settled.
+  Future<void> reconcileAllCustomerBills() async {
+    final db = await database;
+    final custs = await db.query('customers', columns: ['id', 'outstanding_balance']);
+    for (final c in custs) {
+      final cid = c['id'] as int;
+      final bal = (c['outstanding_balance'] as num).toDouble();
+      await _reconcileCustomerBills(db, cid, bal);
+    }
   }
 
   Future<List<CreditPayment>> getCreditPayments({int? customerId}) async {
@@ -1233,25 +1235,20 @@ class DatabaseService {
 
     for (final vendor in vendors) {
       final itemRows = await db.rawQuery('''
-        SELECT
-          COALESCE(SUM(si.line_total), 0) AS gross_sales,
-          COALESCE(SUM(si.commission_amount), 0) AS commission_amount,
-          COALESCE(SUM(si.vendor_amount), 0) AS vendor_amount,
-          COUNT(*) AS item_count
+        SELECT si.*, v.name AS vendor_name
         FROM sale_items si
         INNER JOIN fruit_batches fb ON fb.id = si.batch_id
+        LEFT JOIN vendors v ON v.id = si.vendor_id
         WHERE si.vendor_id = ?
           AND si.settlement_id IS NULL
           AND COALESCE(fb.stock_source, 'vendor') != 'purchased'
       ''', [vendor.id]);
 
       final retRows = await db.rawQuery('''
-        SELECT
-          COALESCE(SUM(sr.return_amount), 0) AS return_amount,
-          COALESCE(SUM(sr.commission_reversed), 0) AS commission_reversed,
-          COALESCE(SUM(sr.vendor_deducted), 0) AS vendor_deducted
+        SELECT sr.*, v.name AS vendor_name
         FROM sale_returns sr
         INNER JOIN fruit_batches fb ON fb.id = sr.batch_id
+        LEFT JOIN vendors v ON v.id = sr.vendor_id
         WHERE sr.vendor_id = ?
           AND sr.settlement_id IS NULL
           AND COALESCE(fb.stock_source, 'vendor') != 'purchased'
@@ -1265,30 +1262,117 @@ class DatabaseService {
         WHERE vendor_id = ? AND is_closed = 0 AND COALESCE(stock_source, 'vendor') != 'purchased'
       ''', [vendor.id]);
 
-      final row = itemRows.first;
-      final rRow = retRows.first;
+      final items = itemRows.map(SaleItem.fromMap).toList();
+      final returns = retRows.map(SaleReturn.fromMap).toList();
+      final netted = _netVendorItemsAndReturns(items, returns);
 
-      final gross = ((row['gross_sales'] as num).toDouble() -
-              (rRow['return_amount'] as num).toDouble())
-          .clamp(0.0, double.infinity);
-      final comm = ((row['commission_amount'] as num).toDouble() -
-              (rRow['commission_reversed'] as num).toDouble())
-          .clamp(0.0, double.infinity);
-      final payable = ((row['vendor_amount'] as num).toDouble() -
-              (rRow['vendor_deducted'] as num).toDouble())
-          .clamp(0.0, double.infinity);
+      double gross = 0;
+      double comm = 0;
+      double payable = 0;
+      for (final si in netted.activeItems) {
+        gross += si.lineTotal;
+        comm += si.commissionAmount;
+        payable += si.vendorAmount;
+      }
+      for (final sr in netted.postSettlementReturns) {
+        gross -= sr.returnAmount;
+        comm -= sr.commissionReversed;
+        payable -= sr.vendorDeducted;
+      }
 
       summaries.add(VendorUnsettledSummary(
         vendor: vendor,
-        unsettledGrossSales: gross,
-        unsettledCommission: comm,
-        unsettledPayable: payable,
+        unsettledGrossSales: gross.clamp(0.0, double.infinity),
+        unsettledCommission: comm.clamp(0.0, double.infinity),
+        unsettledPayable: payable.clamp(0.0, double.infinity),
         remainingStockKg: (stockRows.first['rem_kg'] as num).toDouble(),
         remainingStockBoxes: (stockRows.first['rem_boxes'] as num).toInt(),
-        unsettledItemCount: (row['item_count'] as num).toInt(),
+        unsettledItemCount: netted.activeItems.length,
       ));
     }
     return summaries;
+  }
+
+  /// Nets unsettled sale items against their returns so fully returned items are
+  /// completely removed from Vendor Settlement & Vendor Statement, partially returned
+  /// items show only their net remaining qty/amount, and returns against previously
+  /// settled items are preserved separately in `postSettlementReturns`.
+  ({List<SaleItem> activeItems, List<SaleReturn> postSettlementReturns})
+      _netVendorItemsAndReturns(
+    List<SaleItem> items,
+    List<SaleReturn> returns,
+  ) {
+    final retByItemId = <int, List<SaleReturn>>{};
+    final itemIds = <int>{};
+    for (final si in items) {
+      if (si.id != null) itemIds.add(si.id!);
+    }
+
+    final postSettlementReturns = <SaleReturn>[];
+    for (final sr in returns) {
+      if (itemIds.contains(sr.saleItemId)) {
+        retByItemId.putIfAbsent(sr.saleItemId, () => []).add(sr);
+      } else {
+        postSettlementReturns.add(sr);
+      }
+    }
+
+    final activeItems = <SaleItem>[];
+    for (final si in items) {
+      final itemRets = si.id != null ? retByItemId[si.id!] : null;
+      if (itemRets == null || itemRets.isEmpty) {
+        activeItems.add(si);
+        continue;
+      }
+
+      double retKg = 0;
+      int retCrates = 0;
+      double retAmt = 0;
+      double retComm = 0;
+      double retVend = 0;
+      for (final r in itemRets) {
+        retKg += r.weightKg;
+        retCrates += r.crates;
+        retAmt += r.returnAmount;
+        retComm += r.commissionReversed;
+        retVend += r.vendorDeducted;
+      }
+
+      final netKg = (si.weightKg - retKg).clamp(0.0, double.infinity);
+      final netCrates = (si.crates - retCrates).clamp(0, 1 << 30);
+      final netLine = (si.lineTotal - retAmt).clamp(0.0, double.infinity);
+      final netComm =
+          (si.commissionAmount - retComm).clamp(0.0, double.infinity);
+      final netVend = (si.vendorAmount - retVend).clamp(0.0, double.infinity);
+
+      final isFullyReturned = si.pricedByBox
+          ? (netCrates <= 0 || netLine <= 0.01)
+          : (netKg <= 0.001 || netLine <= 0.01);
+      if (isFullyReturned) continue;
+
+      activeItems.add(SaleItem(
+        id: si.id,
+        saleId: si.saleId,
+        batchId: si.batchId,
+        batchCode: si.batchCode,
+        vendorId: si.vendorId,
+        vendorName: si.vendorName,
+        fruitName: si.fruitName,
+        weightKg: double.parse(netKg.toStringAsFixed(3)),
+        crates: netCrates,
+        pricedByBox: si.pricedByBox,
+        unitPrice: si.unitPrice,
+        lineTotal: double.parse(netLine.toStringAsFixed(2)),
+        commissionAmount: double.parse(netComm.toStringAsFixed(2)),
+        vendorAmount: double.parse(netVend.toStringAsFixed(2)),
+        settlementId: si.settlementId,
+      ));
+    }
+
+    return (
+      activeItems: activeItems,
+      postSettlementReturns: postSettlementReturns,
+    );
   }
 
   Future<String> generateNextSettlementNo() async {
@@ -1341,27 +1425,29 @@ class DatabaseService {
         ORDER BY sr.id ASC
       ''', args);
 
+      final rawItems = rows.map(SaleItem.fromMap).toList();
+      final rawReturns = retRows.map(SaleReturn.fromMap).toList();
+      final netted = _netVendorItemsAndReturns(rawItems, rawReturns);
+
+      if (netted.activeItems.isEmpty) {
+        throw StateError('No unsettled sales found for this vendor.');
+      }
+
       double gross = 0;
       double commission = 0;
       double vendorShare = 0;
-      final itemIds = <int>[];
-      final returnIds = <int>[];
-      final settledItems = <SaleItem>[];
-      final settledReturns = <SaleReturn>[];
+      final itemIds = rawItems.map((e) => e.id!).toList();
+      final returnIds = rawReturns.map((e) => e.id!).toList();
+      final settledItems = netted.activeItems;
+      final settledReturns = netted.postSettlementReturns;
 
-      for (final r in rows) {
-        final si = SaleItem.fromMap(r);
-        settledItems.add(si);
-        itemIds.add(si.id!);
+      for (final si in settledItems) {
         gross += si.lineTotal;
         commission += si.commissionAmount;
         vendorShare += si.vendorAmount;
       }
 
-      for (final rr in retRows) {
-        final sr = SaleReturn.fromMap(rr);
-        settledReturns.add(sr);
-        returnIds.add(sr.id!);
+      for (final sr in settledReturns) {
         gross -= sr.returnAmount;
         commission -= sr.commissionReversed;
         vendorShare -= sr.vendorDeducted;
@@ -1454,10 +1540,13 @@ class DatabaseService {
         WHERE sr.settlement_id = ?
         ORDER BY sr.id ASC
       ''', [stId]);
+      final rawItems = itemRows.map(SaleItem.fromMap).toList();
+      final rawReturns = retRows.map(SaleReturn.fromMap).toList();
+      final netted = _netVendorItemsAndReturns(rawItems, rawReturns);
       result.add(VendorSettlement.fromMap(
         row,
-        items: itemRows.map(SaleItem.fromMap).toList(),
-        returns: retRows.map(SaleReturn.fromMap).toList(),
+        items: netted.activeItems,
+        returns: netted.postSettlementReturns,
       ));
     }
     return result;
@@ -1541,9 +1630,21 @@ class DatabaseService {
         AND si.settlement_id IS NULL
         AND COALESCE(fb.stock_source, 'vendor') != 'purchased'
       ORDER BY si.id DESC
-      LIMIT 30
     ''', [vendorId]);
-    return rows.map(SaleItem.fromMap).toList();
+    final retRows = await db.rawQuery('''
+      SELECT sr.*, v.name AS vendor_name
+      FROM sale_returns sr
+      INNER JOIN fruit_batches fb ON fb.id = sr.batch_id
+      LEFT JOIN vendors v ON v.id = sr.vendor_id
+      WHERE sr.vendor_id = ?
+        AND sr.settlement_id IS NULL
+        AND COALESCE(fb.stock_source, 'vendor') != 'purchased'
+    ''', [vendorId]);
+    final netted = _netVendorItemsAndReturns(
+      rows.map(SaleItem.fromMap).toList(),
+      retRows.map(SaleReturn.fromMap).toList(),
+    );
+    return netted.activeItems.take(30).toList();
   }
 
   Future<List<Map<String, dynamic>>> getCommissionBreakdownForDate(
