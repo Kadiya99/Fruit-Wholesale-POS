@@ -348,4 +348,7 @@ class AppStrings {
   String get upToDateMsg => t('ඔබ දැනටමත් නවතම අනුවාදය භාවිතා කරයි', 'You are already on the latest version');
   String get checkingUpdates => t('යාවත්කාලීන පරීක්ෂා කරමින්...', 'Checking for updates...');
   String get downloadingUpdate => t('යාවත්කාලීනය බාගත කරමින්...', 'Downloading update...');
+  String get checkMyLicenseFirebase => t('Firebase හි මගේ බලපත්‍රය පරීක්ෂා කරන්න', 'Check My License in Firebase');
+  String get checkingLicenseFirebase => t('Firebase බලපත්‍රය පරීක්ෂා කරමින්...', 'Checking Firebase for your license...');
+  String get noCloudLicenseYet => t('තවම බලපත්‍රයක් නිකුත් කර නැත. නිකුත් කළ පසු නැවත පරීක්ෂා කරන්න.', 'No active license issued in Firebase yet. Tap again once issued.');
 }

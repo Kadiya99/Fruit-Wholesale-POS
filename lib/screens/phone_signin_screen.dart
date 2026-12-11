@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../l10n/app_strings.dart';
 import '../providers/app_state.dart';
+import '../services/firebase_license_service.dart';
 import '../services/license_service.dart';
 import '../widgets/shop_logo_avatar.dart';
 
@@ -24,7 +25,9 @@ class _PhoneSignInScreenState extends State<PhoneSignInScreen> {
   final _phoneCtrl = TextEditingController();
   final _licenseCtrl = TextEditingController();
   String? _errorText;
+  String? _infoText;
   bool _submitting = false;
+  bool _checkingCloud = false;
   bool _initialized = false;
 
   static final _dateFmt = DateFormat('yyyy-MM-dd');
@@ -66,6 +69,107 @@ class _PhoneSignInScreenState extends State<PhoneSignInScreen> {
     final opened = await state.openLicenseRequestSms();
     if (!opened && mounted) {
       await _copyDeviceId(state.deviceId);
+    }
+  }
+
+  /// Checks Firebase `pos_licenses/{deviceId}` on demand.
+  /// If an issued key is found, automatically fills it in and enters Full Access immediately.
+  Future<void> _checkMyLicenseInFirebase() async {
+    final state = context.read<AppState>();
+    final s = state.strings;
+
+    setState(() {
+      _checkingCloud = true;
+      _errorText = null;
+      _infoText = s.checkingLicenseFirebase;
+    });
+
+    try {
+      final cloud = await FirebaseLicenseService.fetchLicenseForDevice(
+        deviceId: state.deviceId,
+      );
+      if (!mounted) return;
+
+      if (cloud != null && cloud.licenseKey.trim().isNotEmpty) {
+        final rawKey = cloud.licenseKey.trim().toUpperCase();
+        final check = LicenseService.verifyLicenseKey(
+          deviceId: state.deviceId,
+          licenseKey: rawKey,
+        );
+
+        setState(() {
+          _licenseCtrl.text = check.normalizedKey ?? rawKey;
+          if (_phoneCtrl.text.trim().isEmpty && cloud.phone.trim().isNotEmpty) {
+            _phoneCtrl.text = cloud.phone.trim();
+          }
+        });
+
+        if (check.isFullAccess) {
+          final effectivePhone = _phoneCtrl.text.trim().length >= 7
+              ? _phoneCtrl.text.trim()
+              : (cloud.phone.trim().isNotEmpty
+                  ? cloud.phone.trim()
+                  : (state.settings.signedInPhone.isNotEmpty
+                      ? state.settings.signedInPhone
+                      : '077 000 0000'));
+
+          await state.completePhoneSignIn(
+            phone: effectivePhone,
+            licenseKey: check.normalizedKey ?? rawKey,
+          );
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                s.t(
+                  'Firebase වෙතින් බලපත්‍රය ස්වයංක්‍රීයව ලැබුණි! Full Access සක්‍රීයයි.',
+                  'License found in Firebase! Full Access unlocked.',
+                ),
+              ),
+              backgroundColor: Colors.green.shade700,
+            ),
+          );
+          setState(() {
+            _checkingCloud = false;
+            _infoText = null;
+          });
+          if (widget.openedFromSettings && mounted) {
+            Navigator.of(context).pop();
+          }
+          return;
+        }
+
+        setState(() {
+          _checkingCloud = false;
+          _infoText = null;
+          _errorText =
+              check.isExpired ? s.expiredLicenseKey : s.invalidLicenseKey;
+        });
+        return;
+      }
+
+      // If no license issued yet and user typed a phone, register/refresh their pending request
+      final typedPhone = _phoneCtrl.text.trim();
+      if (typedPhone.length >= 7) {
+        await FirebaseLicenseService.upsertLicenseRecord(
+          deviceId: state.deviceId,
+          phone: typedPhone,
+          licenseKey: '',
+        );
+      }
+
+      if (!mounted) return;
+      setState(() {
+        _checkingCloud = false;
+        _infoText = s.noCloudLicenseYet;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _checkingCloud = false;
+        _infoText = null;
+        _errorText = '$e';
+      });
     }
   }
 
@@ -392,6 +496,26 @@ class _PhoneSignInScreenState extends State<PhoneSignInScreen> {
                             setState(() => _errorText = null);
                           },
                         ),
+                        const SizedBox(height: 10),
+                        FilledButton.tonalIcon(
+                          onPressed: (_submitting || _checkingCloud)
+                              ? null
+                              : _checkMyLicenseInFirebase,
+                          icon: _checkingCloud
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(Icons.cloud_sync_outlined),
+                          label: Text(
+                            _checkingCloud
+                                ? s.checkingLicenseFirebase
+                                : s.checkMyLicenseFirebase,
+                          ),
+                        ),
                         const SizedBox(height: 8),
                         Text(
                           s.t(
@@ -400,6 +524,33 @@ class _PhoneSignInScreenState extends State<PhoneSignInScreen> {
                           ),
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
+                        if (_infoText != null) ...[
+                          const SizedBox(height: 10),
+                          Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: Colors.blue.withValues(alpha: 0.1),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: Colors.blue.shade300),
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(Icons.info_outline,
+                                    color: Colors.blue.shade700),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    _infoText!,
+                                    style: TextStyle(
+                                      color: Colors.blue.shade900,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                         if (_errorText != null) ...[
                           const SizedBox(height: 10),
                           Container(
