@@ -15,6 +15,7 @@ import '../models/vendor_settlement.dart';
 import '../services/app_log_service.dart';
 import '../services/database_service.dart';
 import '../services/device_id_service.dart';
+import '../services/firebase_license_service.dart';
 import '../services/firebase_sync_service.dart';
 import '../services/google_drive_backup_service.dart';
 import '../services/license_service.dart';
@@ -100,12 +101,43 @@ class AppState extends ChangeNotifier {
     final fbReady = await FirebaseSyncService.ensureInitialized();
     AppLogService.instance.info(
       'System',
-      'App started (v1.1.2)',
+      'App started (v1.1.3)',
       details:
           'DeviceID: $_deviceId | Plan: ${isFullAccess ? 'Full Access' : 'Free Tier'} | Firebase: ${fbReady ? (firebaseProjectId ?? 'Connected') : 'Not configured'}${_appSignatureSha1.isNotEmpty ? ' | SHA-1: $_appSignatureSha1' : ''}',
     );
     _isLoading = false;
     notifyListeners();
+    // Quietly check Firebase for newly issued license if signed in on Free Tier
+    if (isPhoneSignedIn && !isFullAccess) {
+      unawaited(checkCloudLicenseSilently());
+    }
+  }
+
+  /// Checks Firebase `pos_licenses/{deviceId}` in background and auto-unlocks Full Access
+  /// if the admin issued a license via POS License or a previous license was saved.
+  Future<bool> checkCloudLicenseSilently() async {
+    final cloud = await FirebaseLicenseService.fetchLicenseForDevice(
+      deviceId: _deviceId,
+    );
+    if (cloud == null || cloud.licenseKey.trim().isEmpty) return false;
+    final verified = LicenseService.verifyLicenseKey(
+      deviceId: _deviceId,
+      licenseKey: cloud.licenseKey,
+    );
+    if (!verified.isFullAccess) return false;
+    _settings = _settings.copyWith(
+      licenseKey: verified.normalizedKey ?? cloud.licenseKey.trim().toUpperCase(),
+    );
+    _recomputeLicense();
+    await _settingsService.saveSettings(_settings);
+    _configureAutoRefreshTimer();
+    AppLogService.instance.info(
+      'LicenseCloud',
+      'Auto-activated Full Access from Firebase',
+      details: 'DeviceID: $_deviceId | Days left: ${_licenseResult.daysRemaining}',
+    );
+    notifyListeners();
+    return true;
   }
 
   void _recomputeLicense() {
@@ -164,12 +196,34 @@ class AppState extends ChangeNotifier {
     String licenseKey = '',
   }) async {
     final trimmedPhone = phone.trim();
-    final trimmedKey = licenseKey.trim();
+    String effectiveKey = licenseKey.trim();
 
-    if (trimmedKey.isNotEmpty) {
+    // If user left License Key empty (e.g. after reinstall or remote issuance),
+    // automatically check Firebase DB for an active license bound to this Device ID!
+    if (effectiveKey.isEmpty) {
+      final cloud = await FirebaseLicenseService.fetchLicenseForDevice(
+        deviceId: _deviceId,
+      );
+      if (cloud != null && cloud.licenseKey.trim().isNotEmpty) {
+        final cloudCheck = LicenseService.verifyLicenseKey(
+          deviceId: _deviceId,
+          licenseKey: cloud.licenseKey,
+        );
+        if (cloudCheck.isFullAccess) {
+          effectiveKey = cloudCheck.normalizedKey ?? cloud.licenseKey.trim().toUpperCase();
+          AppLogService.instance.info(
+            'LicenseCloud',
+            'Found valid license in Firebase during Phone Sign-In',
+            details: 'DeviceID: $_deviceId | Phone: $trimmedPhone',
+          );
+        }
+      }
+    }
+
+    if (effectiveKey.isNotEmpty) {
       final result = LicenseService.verifyLicenseKey(
         deviceId: _deviceId,
-        licenseKey: trimmedKey,
+        licenseKey: effectiveKey,
       );
       if (!result.isFullAccess) {
         AppLogService.instance.warn(
@@ -179,16 +233,29 @@ class AppState extends ChangeNotifier {
         );
         return result;
       }
+      final normalizedKey = result.normalizedKey ?? effectiveKey.toUpperCase();
       final updatedPhones = _mergeSignInPhone(_settings.phones, trimmedPhone);
       _settings = _settings.copyWith(
         signedInPhone: trimmedPhone,
         phoneSignInCompleted: true,
-        licenseKey: result.normalizedKey ?? trimmedKey.toUpperCase(),
+        licenseKey: normalizedKey,
         phones: updatedPhones,
       );
       _recomputeLicense();
       await _settingsService.saveSettings(_settings);
       _configureAutoRefreshTimer();
+
+      // Save active license to Firebase so reinstalls auto-recover Full Access
+      final expStr = result.expiryDate != null
+          ? '${result.expiryDate!.year.toString().padLeft(4, '0')}-${result.expiryDate!.month.toString().padLeft(2, '0')}-${result.expiryDate!.day.toString().padLeft(2, '0')}'
+          : '';
+      unawaited(FirebaseLicenseService.upsertLicenseRecord(
+        deviceId: _deviceId,
+        phone: trimmedPhone,
+        licenseKey: normalizedKey,
+        expiryDate: expStr,
+      ));
+
       AppLogService.instance.info(
         'License',
         'Full Access activated',
@@ -199,7 +266,7 @@ class AppState extends ChangeNotifier {
       return _licenseResult;
     }
 
-    // License key left empty -> Free Tier mode
+    // No license key entered & none found in Firebase -> register pending user in Firebase & continue Free Tier
     final updatedPhones = _mergeSignInPhone(_settings.phones, trimmedPhone);
     _settings = _settings.copyWith(
       signedInPhone: trimmedPhone,
@@ -213,6 +280,11 @@ class AppState extends ChangeNotifier {
     _recomputeLicense();
     await _settingsService.saveSettings(_settings);
     _configureAutoRefreshTimer();
+    unawaited(FirebaseLicenseService.upsertLicenseRecord(
+      deviceId: _deviceId,
+      phone: trimmedPhone,
+      licenseKey: '',
+    ));
     AppLogService.instance.info(
       'License',
       'Signed in with Free Tier mode',
@@ -230,12 +302,22 @@ class AppState extends ChangeNotifier {
     if (!result.isFullAccess) {
       return result;
     }
+    final normalizedKey = result.normalizedKey ?? licenseKey.trim().toUpperCase();
     _settings = _settings.copyWith(
-      licenseKey: result.normalizedKey ?? licenseKey.trim().toUpperCase(),
+      licenseKey: normalizedKey,
     );
     _recomputeLicense();
     await _settingsService.saveSettings(_settings);
     _configureAutoRefreshTimer();
+    final expStr = result.expiryDate != null
+        ? '${result.expiryDate!.year.toString().padLeft(4, '0')}-${result.expiryDate!.month.toString().padLeft(2, '0')}-${result.expiryDate!.day.toString().padLeft(2, '0')}'
+        : '';
+    unawaited(FirebaseLicenseService.upsertLicenseRecord(
+      deviceId: _deviceId,
+      phone: _settings.signedInPhone,
+      licenseKey: normalizedKey,
+      expiryDate: expStr,
+    ));
     notifyListeners();
     return _licenseResult;
   }

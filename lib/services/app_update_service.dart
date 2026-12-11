@@ -1,0 +1,201 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+
+import 'app_log_service.dart';
+
+class AppReleaseInfo {
+  final String version;
+  final String tagName;
+  final String releaseNotes;
+  final String htmlUrl;
+  final String? apkDownloadUrl;
+  final String? apkFileName;
+  final int? apkSizeBytes;
+
+  const AppReleaseInfo({
+    required this.version,
+    required this.tagName,
+    required this.releaseNotes,
+    required this.htmlUrl,
+    this.apkDownloadUrl,
+    this.apkFileName,
+    this.apkSizeBytes,
+  });
+}
+
+/// Checks GitHub Releases (`Kadiya99/Fruit-Wholesale-POS`), downloads release APKs
+/// with progress reporting, and triggers Android's native Package Installer.
+class AppUpdateService {
+  static const String currentVersion = '1.1.3';
+  static const String githubRepo = 'Kadiya99/Fruit-Wholesale-POS';
+  static const _channel = MethodChannel('com.fruitpos/app_updater');
+
+  static AppReleaseInfo? latestAvailable;
+
+  /// Compares two semantic version strings (e.g. "1.1.4" vs "1.1.3").
+  /// Returns >0 if `a > b`, 0 if equal, <0 if `a < b`.
+  static int compareVersions(String a, String b) {
+    final pa = _parseVersionParts(a);
+    final pb = _parseVersionParts(b);
+    for (int i = 0; i < 3; i++) {
+      if (pa[i] != pb[i]) return pa[i].compareTo(pb[i]);
+    }
+    return 0;
+  }
+
+  static List<int> _parseVersionParts(String raw) {
+    final cleaned = raw.trim().replaceFirst(RegExp(r'^[vV]'), '').split('+').first.split('-').first;
+    final parts = cleaned.split('.');
+    return List<int>.generate(3, (i) {
+      if (i >= parts.length) return 0;
+      return int.tryParse(parts[i].replaceAll(RegExp(r'\D'), '')) ?? 0;
+    });
+  }
+
+  /// Queries GitHub Releases for the latest version.
+  /// Returns `AppReleaseInfo` if a release exists, or throws on network error if `silent` is false.
+  static Future<AppReleaseInfo?> checkLatestRelease({bool silent = true}) async {
+    try {
+      final uri = Uri.parse(
+        'https://api.github.com/repos/$githubRepo/releases/latest',
+      );
+      final res = await http.get(
+        uri,
+        headers: const {
+          'Accept': 'application/vnd.github+json',
+          'User-Agent': 'FruitWholesalePOS/$currentVersion',
+        },
+      ).timeout(const Duration(seconds: 10));
+
+      if (res.statusCode == 404) return null;
+      if (res.statusCode >= 400) {
+        if (!silent) throw Exception('GitHub returned HTTP ${res.statusCode}');
+        return null;
+      }
+
+      final map = jsonDecode(res.body);
+      if (map is! Map<String, dynamic>) return null;
+
+      final tag = (map['tag_name'] as String?)?.trim() ?? '';
+      final cleanVer = tag.replaceFirst(RegExp(r'^[vV]'), '');
+      final notes = (map['body'] as String?)?.trim() ?? '';
+      final htmlUrl = (map['html_url'] as String?)?.trim() ??
+          'https://github.com/$githubRepo/releases';
+
+      String? apkUrl;
+      String? apkName;
+      int? apkSize;
+      final assets = map['assets'];
+      if (assets is List) {
+        for (final a in assets) {
+          if (a is Map) {
+            final name = (a['name'] as String?) ?? '';
+            if (name.toLowerCase().endsWith('.apk')) {
+              apkUrl = a['browser_download_url'] as String?;
+              apkName = name;
+              apkSize = (a['size'] as num?)?.toInt();
+              break;
+            }
+          }
+        }
+      }
+
+      final info = AppReleaseInfo(
+        version: cleanVer.isNotEmpty ? cleanVer : tag,
+        tagName: tag,
+        releaseNotes: notes,
+        htmlUrl: htmlUrl,
+        apkDownloadUrl: apkUrl,
+        apkFileName: apkName,
+        apkSizeBytes: apkSize,
+      );
+
+      if (compareVersions(info.version, currentVersion) > 0) {
+        latestAvailable = info;
+      }
+      return info;
+    } catch (e) {
+      AppLogService.instance.warn(
+        'Updater',
+        'Update check failed',
+        details: '$e',
+      );
+      if (!silent) rethrow;
+      return null;
+    }
+  }
+
+  static bool isNewer(AppReleaseInfo? info) {
+    if (info == null || info.version.isEmpty) return false;
+    return compareVersions(info.version, currentVersion) > 0;
+  }
+
+  /// Downloads the release APK with live progress (0.0 .. 1.0) and returns its file path.
+  static Future<String> downloadApk({
+    required AppReleaseInfo release,
+    required void Function(double progress) onProgress,
+  }) async {
+    final url = release.apkDownloadUrl;
+    if (url == null || url.isEmpty) {
+      throw StateError('No APK file attached to release ${release.tagName}.');
+    }
+
+    final client = http.Client();
+    try {
+      final request = http.Request('GET', Uri.parse(url));
+      request.headers['User-Agent'] = 'FruitWholesalePOS/$currentVersion';
+      final response = await client.send(request);
+      if (response.statusCode >= 400) {
+        throw Exception('Download failed (HTTP ${response.statusCode})');
+      }
+
+      final total = response.contentLength ?? release.apkSizeBytes ?? 0;
+      final cacheDir = await getTemporaryDirectory();
+      final fileName =
+          (release.apkFileName != null && release.apkFileName!.isNotEmpty)
+              ? release.apkFileName!
+              : 'FruitWholesalePOS-${release.version}.apk';
+      final outPath = p.join(cacheDir.path, fileName);
+      final outFile = File(outPath);
+      final sink = outFile.openWrite();
+
+      int received = 0;
+      await for (final chunk in response.stream) {
+        sink.add(chunk);
+        received += chunk.length;
+        if (total > 0) {
+          onProgress((received / total).clamp(0.0, 1.0));
+        }
+      }
+      await sink.flush();
+      await sink.close();
+      onProgress(1.0);
+      AppLogService.instance.info(
+        'Updater',
+        'Downloaded update APK',
+        details: '$outPath ($received bytes)',
+      );
+      return outPath;
+    } finally {
+      client.close();
+    }
+  }
+
+  /// Invokes Android's native Package Installer via FileProvider.
+  /// Returns `'STARTED'` or `'PERMISSION_REQUIRED'`.
+  static Future<String> installApk(String apkPath) async {
+    final res = await _channel.invokeMethod<String>('installApk', {
+      'path': apkPath,
+    });
+    return res ?? 'STARTED';
+  }
+
+  static Future<void> openReleasePage(String url) async {
+    await _channel.invokeMethod<bool>('openUrl', {'url': url});
+  }
+}

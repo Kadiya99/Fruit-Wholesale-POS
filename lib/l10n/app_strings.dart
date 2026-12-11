@@ -340,4 +340,12 @@ class AppStrings {
   String get creditSettledBadge => t('ණය පියවා ඇත', 'Settled');
   String get allDates => t('සියලු දින', 'All Dates');
   String get selectedDateOnly => t('තෝරාගත් දිනය', 'Selected Date');
+
+  // v1.1.3 Auto-Update & Cloud License
+  String get checkForUpdates => t('යාවත්කාලීන පරීක්ෂා කරන්න', 'Check for Updates');
+  String get updateAvailable => t('නව යාවත්කාලීනයක් ඇත', 'Update Available');
+  String get downloadAndInstall => t('බාගත කර ස්ථාපනය කරන්න', 'Download & Install');
+  String get upToDateMsg => t('ඔබ දැනටමත් නවතම අනුවාදය භාවිතා කරයි', 'You are already on the latest version');
+  String get checkingUpdates => t('යාවත්කාලීන පරීක්ෂා කරමින්...', 'Checking for updates...');
+  String get downloadingUpdate => t('යාවත්කාලීනය බාගත කරමින්...', 'Downloading update...');
 }

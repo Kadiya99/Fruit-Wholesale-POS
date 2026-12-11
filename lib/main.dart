@@ -15,7 +15,9 @@ import 'screens/pre_setup_screen.dart';
 import 'screens/reports_screen.dart';
 import 'screens/vendors_screen.dart';
 import 'services/app_log_service.dart';
+import 'services/app_update_service.dart';
 import 'widgets/shop_logo_avatar.dart';
+import 'widgets/update_dialog.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -178,6 +180,22 @@ class _HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<_HomeShell> {
   int _currentIndex = 0;
+  bool _checkedUpdateOnce = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _scheduleAutoUpdateCheck();
+  }
+
+  Future<void> _scheduleAutoUpdateCheck() async {
+    if (_checkedUpdateOnce) return;
+    _checkedUpdateOnce = true;
+    await Future<void>.delayed(const Duration(seconds: 2));
+    final release = await AppUpdateService.checkLatestRelease(silent: true);
+    if (!mounted || !AppUpdateService.isNewer(release)) return;
+    await AppUpdateDialog.checkAndShow(context, preloadedRelease: release);
+  }
 
   void _setTab(int index) {
     setState(() => _currentIndex = index);

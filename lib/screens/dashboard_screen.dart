@@ -4,9 +4,11 @@ import 'package:provider/provider.dart';
 
 import '../l10n/app_strings.dart';
 import '../providers/app_state.dart';
+import '../services/app_update_service.dart';
 import '../services/receipt_renderer.dart';
 import '../widgets/receipt_preview_dialog.dart';
 import '../widgets/shop_logo_avatar.dart';
+import '../widgets/update_dialog.dart';
 import 'logs_screen.dart';
 import 'phone_signin_screen.dart';
 import 'returns_screen.dart';
@@ -153,6 +155,39 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             builder: (_) => const LogsScreen(),
                           ),
                         );
+                      },
+                    ),
+                    ListTile(
+                      leading: Icon(
+                        Icons.system_update_outlined,
+                        color: AppUpdateService.latestAvailable != null
+                            ? Colors.green.shade700
+                            : null,
+                      ),
+                      title: Text(s.checkForUpdates),
+                      subtitle: Text(
+                        AppUpdateService.latestAvailable != null
+                            ? 'v${AppUpdateService.latestAvailable!.version} available'
+                            : 'v${AppUpdateService.currentVersion}',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                      trailing: AppUpdateService.latestAvailable != null
+                          ? Chip(
+                              label: const Text(
+                                'NEW',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              backgroundColor:
+                                  Colors.green.withValues(alpha: 0.18),
+                              visualDensity: VisualDensity.compact,
+                            )
+                          : null,
+                      onTap: () {
+                        Navigator.pop(context);
+                        AppUpdateDialog.checkAndShow(context);
                       },
                     ),
                   ],

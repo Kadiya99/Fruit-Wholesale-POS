@@ -105,9 +105,15 @@ class _PhoneSignInScreenState extends State<PhoneSignInScreen> {
       }
 
       if (result.isFullAccess) {
+        final msg = key.isEmpty
+            ? s.t(
+                'Firebase වෙතින් බලපත්‍රය ස්වයංක්‍රීයව තහවුරු විය! Full Access සක්‍රීයයි.',
+                'License verified automatically from Firebase! Full Access unlocked.',
+              )
+            : s.fullAccessUnlocked;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(s.fullAccessUnlocked),
+            content: Text(msg),
             backgroundColor: Colors.green.shade700,
           ),
         );
@@ -388,7 +394,10 @@ class _PhoneSignInScreenState extends State<PhoneSignInScreen> {
                         ),
                         const SizedBox(height: 8),
                         Text(
-                          s.continueFreeTierHint,
+                          s.t(
+                            'බලපත්‍ර යතුර හිස්ව තබා Continue එබීමෙන් Firebase හි ඇති ඔබේ බලපත්‍රය ස්වයංක්‍රීයව පරීක්ෂා වේ (නොමැති නම් Free Tier වෙත පිවිසේ).',
+                            'Leave License Key empty and tap Continue to auto-check your saved Firebase license (or continue in Free Tier).',
+                          ),
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
                         if (_errorText != null) ...[
@@ -441,7 +450,7 @@ class _PhoneSignInScreenState extends State<PhoneSignInScreen> {
                 const SizedBox(height: 16),
                 Center(
                   child: Text(
-                    '${s.appTitle} • v1.1.2',
+                    '${s.appTitle} • v1.1.3',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ),

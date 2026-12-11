@@ -22,9 +22,11 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.UUID
@@ -35,6 +37,7 @@ class MainActivity : FlutterActivity() {
         private const val CHANNEL = "com.fruitpos/bluetooth_printer"
         private const val USB_CHANNEL = "com.fruitpos/usb_printer"
         private const val DEVICE_CHANNEL = "com.fruitpos/device_info"
+        private const val UPDATER_CHANNEL = "com.fruitpos/app_updater"
         private const val ACTION_USB_PERMISSION = "com.fruitpos.fruit_wholesale_pos.USB_PERMISSION"
         private const val REQ_BT_CONNECT = 4102
         private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
@@ -123,6 +126,63 @@ class MainActivity : FlutterActivity() {
                             result.success(computeAppSha1())
                         } catch (e: Exception) {
                             result.error("SHA1_ERROR", e.message, null)
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, UPDATER_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "installApk" -> {
+                        val apkPath = call.argument<String>("path") ?: ""
+                        if (apkPath.isBlank()) {
+                            result.error("INVALID_PATH", "APK path is empty.", null)
+                            return@setMethodCallHandler
+                        }
+                        try {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                                !packageManager.canRequestPackageInstalls()
+                            ) {
+                                val permIntent = Intent(
+                                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                    Uri.parse("package:$packageName")
+                                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                startActivity(permIntent)
+                                result.success("PERMISSION_REQUIRED")
+                                return@setMethodCallHandler
+                            }
+                            val file = File(apkPath)
+                            if (!file.exists()) {
+                                result.error("NOT_FOUND", "Downloaded APK not found.", null)
+                                return@setMethodCallHandler
+                            }
+                            val uri = FileProvider.getUriForFile(
+                                this,
+                                "$packageName.fileprovider",
+                                file
+                            )
+                            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                                setDataAndType(uri, "application/vnd.android.package-archive")
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            startActivity(installIntent)
+                            result.success("STARTED")
+                        } catch (e: Exception) {
+                            result.error("INSTALL_ERROR", e.message, null)
+                        }
+                    }
+                    "openUrl" -> {
+                        val url = call.argument<String>("url") ?: ""
+                        try {
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            startActivity(intent)
+                            result.success(true)
+                        } catch (e: Exception) {
+                            result.error("OPEN_URL_ERROR", e.message, null)
                         }
                     }
                     else -> result.notImplemented()

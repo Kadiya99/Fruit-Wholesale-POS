@@ -1,0 +1,223 @@
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+import 'app_log_service.dart';
+import 'firebase_sync_service.dart';
+import 'license_service.dart';
+
+class CloudLicenseRecord {
+  final String deviceId;
+  final String phone;
+  final String platform;
+  final String appVersion;
+  final String licenseKey;
+  final String status; // pending | issued
+  final String expiryDate;
+  final String requestedAt;
+  final String issuedAt;
+  final String updatedAt;
+
+  const CloudLicenseRecord({
+    required this.deviceId,
+    required this.phone,
+    this.platform = 'android',
+    this.appVersion = '1.1.3',
+    this.licenseKey = '',
+    this.status = 'pending',
+    this.expiryDate = '',
+    this.requestedAt = '',
+    this.issuedAt = '',
+    this.updatedAt = '',
+  });
+}
+
+/// Syncs and verifies device licenses in Cloud Firestore (`pos_licenses/{deviceId}`)
+/// via Firestore REST API so it works immediately on Phone Sign-In & reinstalls
+/// before Google Sign-In, while keeping `pos_accounts/{uid}` strictly private.
+class FirebaseLicenseService {
+  static const String defaultProjectId = 'fruit-wholesale-pos';
+  static const Duration _timeout = Duration(seconds: 7);
+
+  static Future<String> _resolveProjectId() async {
+    final active = FirebaseSyncService.activeProjectId;
+    if (active != null && active.trim().isNotEmpty) return active.trim();
+    final saved = await FirebaseSyncService.loadSavedRuntimeConfig();
+    if (saved != null && saved.projectId.trim().isNotEmpty) {
+      return saved.projectId.trim();
+    }
+    return defaultProjectId;
+  }
+
+  static String normalizePhoneDigits(String phone) {
+    final digits = phone.replaceAll(RegExp(r'\D'), '');
+    if (digits.length > 9) return digits.substring(digits.length - 9);
+    return digits;
+  }
+
+  static Uri _docUri(String projectId, String deviceId) {
+    final norm = LicenseService.normalizeDeviceId(deviceId);
+    return Uri.parse(
+      'https://firestore.googleapis.com/v1/projects/$projectId/databases/(default)/documents/pos_licenses/${Uri.encodeComponent(norm)}',
+    );
+  }
+
+  /// Fetches the license record for this device from Firebase Firestore.
+  /// Returns null if offline, unreachable, or not found.
+  static Future<CloudLicenseRecord?> fetchLicenseForDevice({
+    required String deviceId,
+  }) async {
+    final normId = LicenseService.normalizeDeviceId(deviceId);
+    if (normId.isEmpty) return null;
+    try {
+      final projectId = await _resolveProjectId();
+      final res = await http.get(_docUri(projectId, normId)).timeout(_timeout);
+      if (res.statusCode == 404) return null;
+      if (res.statusCode >= 400) {
+        AppLogService.instance.warn(
+          'LicenseCloud',
+          'Firestore license check returned HTTP ${res.statusCode}',
+          details: res.body,
+        );
+        return null;
+      }
+      final decoded = jsonDecode(res.body);
+      if (decoded is! Map<String, dynamic>) return null;
+      final fields = decoded['fields'];
+      if (fields is! Map<String, dynamic>) return null;
+      return _parseRecord(fields, normId);
+    } catch (e) {
+      AppLogService.instance.warn(
+        'LicenseCloud',
+        'Could not check Firebase license (offline or unreachable)',
+        details: '$e',
+      );
+      return null;
+    }
+  }
+
+  /// Saves/registers a device license (either an active `issued` key or a `pending`
+  /// new-user request so it appears immediately in the POS License admin app).
+  static Future<bool> upsertLicenseRecord({
+    required String deviceId,
+    required String phone,
+    String licenseKey = '',
+    String expiryDate = '',
+    String appVersion = '1.1.3',
+    String platform = 'android',
+  }) async {
+    final normId = LicenseService.normalizeDeviceId(deviceId);
+    if (normId.isEmpty) return false;
+    final cleanKey = licenseKey.trim().toUpperCase();
+    final isIssued = cleanKey.isNotEmpty;
+    final nowIso = DateTime.now().toIso8601String();
+
+    try {
+      final projectId = await _resolveProjectId();
+      final existing = await fetchLicenseForDevice(deviceId: normId);
+
+      // Never overwrite an already-issued valid license in Firebase with an empty pending record
+      if (!isIssued &&
+          existing != null &&
+          existing.licenseKey.trim().isNotEmpty) {
+        final check = LicenseService.verifyLicenseKey(
+          deviceId: normId,
+          licenseKey: existing.licenseKey,
+        );
+        if (check.isFullAccess) {
+          return true;
+        }
+      }
+
+      final fields = <String, dynamic>{
+        'device_id': _strVal(normId),
+        'phone': _strVal(phone.trim()),
+        'phone_normalized': _strVal(normalizePhoneDigits(phone)),
+        'platform': _strVal(platform),
+        'app_version': _strVal(appVersion),
+        'license_key': _strVal(cleanKey),
+        'status': _strVal(isIssued ? 'issued' : 'pending'),
+        'expiry_date': _strVal(expiryDate),
+        'requested_at': _strVal(
+          existing != null && existing.requestedAt.isNotEmpty
+              ? existing.requestedAt
+              : nowIso,
+        ),
+        'issued_at': _strVal(
+          isIssued
+              ? (existing != null && existing.issuedAt.isNotEmpty
+                  ? existing.issuedAt
+                  : nowIso)
+              : '',
+        ),
+        'updated_at': _strVal(nowIso),
+      };
+
+      final res = await http
+          .patch(
+            _docUri(projectId, normId),
+            headers: const {'Content-Type': 'application/json; charset=UTF-8'},
+            body: jsonEncode({'fields': fields}),
+          )
+          .timeout(_timeout);
+
+      if (res.statusCode >= 400) {
+        AppLogService.instance.warn(
+          'LicenseCloud',
+          'Failed to save license to Firebase (HTTP ${res.statusCode})',
+          details: res.body,
+        );
+        return false;
+      }
+
+      AppLogService.instance.info(
+        'LicenseCloud',
+        isIssued
+            ? 'Saved active license to Firebase'
+            : 'Registered pending license request in Firebase',
+        details: 'DeviceID: $normId | Phone: ${phone.trim()}',
+      );
+      return true;
+    } catch (e) {
+      AppLogService.instance.warn(
+        'LicenseCloud',
+        'Could not save license record to Firebase',
+        details: '$e',
+      );
+      return false;
+    }
+  }
+
+  static Map<String, dynamic> _strVal(String v) => {'stringValue': v};
+
+  static String _readStr(Map<String, dynamic> fields, String key) {
+    final v = fields[key];
+    if (v is Map && v['stringValue'] != null) {
+      return v['stringValue'].toString();
+    }
+    return '';
+  }
+
+  static CloudLicenseRecord _parseRecord(
+    Map<String, dynamic> fields,
+    String fallbackId,
+  ) {
+    final id = _readStr(fields, 'device_id');
+    return CloudLicenseRecord(
+      deviceId: id.isNotEmpty ? id : fallbackId,
+      phone: _readStr(fields, 'phone'),
+      platform: _readStr(fields, 'platform').isNotEmpty
+          ? _readStr(fields, 'platform')
+          : 'android',
+      appVersion: _readStr(fields, 'app_version'),
+      licenseKey: _readStr(fields, 'license_key'),
+      status: _readStr(fields, 'status').isNotEmpty
+          ? _readStr(fields, 'status')
+          : 'pending',
+      expiryDate: _readStr(fields, 'expiry_date'),
+      requestedAt: _readStr(fields, 'requested_at'),
+      issuedAt: _readStr(fields, 'issued_at'),
+      updatedAt: _readStr(fields, 'updated_at'),
+    );
+  }
+}
