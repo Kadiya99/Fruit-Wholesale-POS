@@ -47,6 +47,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late PrinterConnectionType _printerType;
   late String _btName;
   late String _btAddress;
+  late String _usbName;
+  late int _usbVendorId;
+  late int _usbProductId;
   late int _logoScale;
   late bool _showShopDetailsOnBill;
   late double _footerFontSize;
@@ -78,6 +81,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _printerType = settings.printerType;
       _btName = settings.bluetoothPrinterName;
       _btAddress = settings.bluetoothPrinterAddress;
+      _usbName = settings.usbPrinterName;
+      _usbVendorId = settings.usbVendorId;
+      _usbProductId = settings.usbProductId;
       _logoScale = settings.thermalLogoScale;
       _showShopDetailsOnBill = settings.showShopDetailsOnBill;
       _footerFontSize = settings.footerFontSize;
@@ -135,6 +141,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _printerType = settings.printerType;
     _btName = settings.bluetoothPrinterName;
     _btAddress = settings.bluetoothPrinterAddress;
+    _usbName = settings.usbPrinterName;
+    _usbVendorId = settings.usbVendorId;
+    _usbProductId = settings.usbProductId;
     _logoScale = settings.thermalLogoScale;
     _showShopDetailsOnBill = settings.showShopDetailsOnBill;
     _footerFontSize = settings.footerFontSize;
@@ -185,6 +194,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       printerPort: port,
       bluetoothPrinterName: _btName,
       bluetoothPrinterAddress: _btAddress,
+      usbPrinterName: _usbName,
+      usbVendorId: _usbVendorId,
+      usbProductId: _usbProductId,
       paperWidth: _paperWidth,
       printContrast: _printContrast.clamp(0, 100),
       autoRefreshSeconds: state.isFullAccess ? _autoRefreshSeconds : 0,
@@ -260,6 +272,66 @@ class _SettingsScreenState extends State<SettingsScreen> {
         setState(() {
           _btName = picked.name;
           _btAddress = picked.address;
+        });
+        await _saveForm(showToast: false);
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$e'), backgroundColor: Colors.red.shade700),
+      );
+    }
+  }
+
+  Future<void> _selectUsbPrinter() async {
+    final s = context.read<AppState>().strings;
+    try {
+      final devices = await ThermalPrinterService().getUsbDevices();
+      if (!mounted) return;
+      if (devices.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(s.noUsbPrintersFound)),
+        );
+        return;
+      }
+      final picked = await showDialog<UsbPrinterDevice>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(s.selectUsbPrinter),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: ListView.builder(
+              shrinkWrap: true,
+              itemCount: devices.length,
+              itemBuilder: (_, i) {
+                final d = devices[i];
+                return ListTile(
+                  leading: Icon(
+                    d.isPrinterClass ? Icons.print : Icons.usb,
+                    color: d.isPrinterClass ? Colors.green.shade700 : null,
+                  ),
+                  title: Text(d.name),
+                  subtitle: Text(
+                    '${d.idLabel}${d.isPrinterClass ? ' • Printer' : ''}',
+                  ),
+                  onTap: () => Navigator.pop(ctx, d),
+                );
+              },
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: Text(s.cancel),
+            ),
+          ],
+        ),
+      );
+      if (picked != null && mounted) {
+        setState(() {
+          _usbName = picked.name;
+          _usbVendorId = picked.vendorId;
+          _usbProductId = picked.productId;
         });
         await _saveForm(showToast: false);
       }
@@ -1684,6 +1756,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         label: Text(s.bluetoothPrinter),
                         icon: const Icon(Icons.bluetooth),
                       ),
+                      ButtonSegment(
+                        value: PrinterConnectionType.usb,
+                        label: Text(s.usbPrinter),
+                        icon: const Icon(Icons.usb),
+                      ),
                     ],
                     selected: {_printerType},
                     onSelectionChanged: (sel) {
@@ -1720,7 +1797,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ),
                       ],
                     )
-                  else
+                  else if (_printerType == PrinterConnectionType.bluetooth)
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
@@ -1740,6 +1817,36 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           onPressed: _selectBluetoothPrinter,
                           icon: const Icon(Icons.bluetooth_searching),
                           label: Text(s.selectBluetoothPrinter),
+                        ),
+                      ],
+                    )
+                  else
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: const Icon(Icons.usb),
+                          title: Text(
+                            _usbName.isNotEmpty
+                                ? _usbName
+                                : s.t('USB ප්‍රින්ටරයක් තෝරා නැත (ස්වයංක්‍රීය)',
+                                    'No USB printer selected (Auto-detect)'),
+                          ),
+                          subtitle: _usbVendorId > 0
+                              ? Text(
+                                  'VID:${_usbVendorId.toRadixString(16).padLeft(4, '0').toUpperCase()} '
+                                  'PID:${_usbProductId.toRadixString(16).padLeft(4, '0').toUpperCase()}',
+                                )
+                              : Text(
+                                  s.t('USB OTG කේබලය හරහා තර්මල් ප්‍රින්ටරය සම්බන්ධ කරන්න',
+                                      'Connect thermal printer via USB OTG cable'),
+                                ),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: _selectUsbPrinter,
+                          icon: const Icon(Icons.usb_rounded),
+                          label: Text(s.selectUsbPrinter),
                         ),
                       ],
                     ),

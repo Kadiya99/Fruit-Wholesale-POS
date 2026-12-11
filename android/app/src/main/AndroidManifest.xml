@@ -12,6 +12,9 @@
         android:name="android.permission.BLUETOOTH_SCAN"
         android:usesPermissionFlags="neverForLocation" />
 
+    <!-- USB OTG / Host Thermal Printer Access (optional so non-OTG phones can still install) -->
+    <uses-feature android:name="android.hardware.usb.host" android:required="false" />
+
     <!-- Storage / Media Access for Company Logo, Thermal Header Image & JSON Backups -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />

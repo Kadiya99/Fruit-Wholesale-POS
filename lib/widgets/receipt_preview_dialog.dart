@@ -58,11 +58,17 @@ class _ReceiptPreviewDialogState extends State<ReceiptPreviewDialog> {
         escPosBytes: widget.rendered.escPosBytes,
       );
       if (!mounted) return;
-      final target = settings.printerType == PrinterConnectionType.bluetooth
-          ? (settings.bluetoothPrinterName.isNotEmpty
+      final target = switch (settings.printerType) {
+        PrinterConnectionType.bluetooth =>
+          settings.bluetoothPrinterName.isNotEmpty
               ? settings.bluetoothPrinterName
-              : settings.bluetoothPrinterAddress)
-          : settings.printerIp;
+              : settings.bluetoothPrinterAddress,
+        PrinterConnectionType.usb =>
+          settings.usbPrinterName.isNotEmpty
+              ? settings.usbPrinterName
+              : 'USB Printer',
+        PrinterConnectionType.wifi => settings.printerIp,
+      };
       setState(() {
         _printing = false;
         _isError = false;

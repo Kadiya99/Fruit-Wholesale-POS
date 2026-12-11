@@ -255,10 +255,13 @@ class AppStrings {
   String get skipForNow => t('දැනට මඟහරින්න', 'Skip for now');
   String get runPreSetup => t('මූලික සැකසුම නැවත විවෘත කරන්න', 'Re-open Initial Setup Wizard');
   String get printerConnectionType => t('ප්‍රින්ටර් සම්බන්ධතා වර්ගය', 'Printer Connection Type');
-  String get wifiPrinter => t('Wi-Fi ප්‍රින්ටරය', 'Wi-Fi Printer');
-  String get bluetoothPrinter => t('Bluetooth ප්‍රින්ටරය', 'Bluetooth Printer');
+  String get wifiPrinter => t('Wi-Fi', 'Wi-Fi');
+  String get bluetoothPrinter => t('Bluetooth', 'Bluetooth');
+  String get usbPrinter => t('USB', 'USB');
   String get selectBluetoothPrinter => t('Bluetooth ප්‍රින්ටරය තෝරන්න', 'Select Paired Bluetooth Printer');
   String get noPairedBluetooth => t('Pair කළ Bluetooth ප්‍රින්ටර් හමු නොවීය. Android Settings වලින් පළමුව Pair කරන්න.', 'No paired Bluetooth devices found. Pair your printer in Android Bluetooth Settings first.');
+  String get selectUsbPrinter => t('USB ප්‍රින්ටරය තෝරන්න', 'Select USB Printer');
+  String get noUsbPrintersFound => t('USB ප්‍රින්ටරයක් සම්බන්ධ කර නැත. USB OTG කේබලය හරහා ප්‍රින්ටරය සම්බන්ධ කර නැවත උත්සාහ කරන්න.', 'No USB printers found. Connect your thermal printer via USB OTG cable and try again.');
 
   // v1.1.0 Licensing, Phone Sign-In, Cloud Sync & Google Drive
   String get phoneSignInTitle => t('දුරකථන අංකයෙන් පිවිසෙන්න', 'Phone Sign-In & License');

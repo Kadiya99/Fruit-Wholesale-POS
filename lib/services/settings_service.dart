@@ -30,6 +30,9 @@ class SettingsService {
   static const _kPrinterPort = 'printer_port';
   static const _kBtName = 'bluetooth_printer_name';
   static const _kBtAddress = 'bluetooth_printer_address';
+  static const _kUsbName = 'usb_printer_name';
+  static const _kUsbVendorId = 'usb_vendor_id';
+  static const _kUsbProductId = 'usb_product_id';
   static const _kPaperWidth = 'paper_width_mm';
   static const _kPrintContrast = 'print_contrast';
   static const _kLanguage = 'app_language';
@@ -97,6 +100,9 @@ class SettingsService {
       printerPort: prefs.getInt(_kPrinterPort) ?? 9100,
       bluetoothPrinterName: prefs.getString(_kBtName) ?? '',
       bluetoothPrinterAddress: prefs.getString(_kBtAddress) ?? '',
+      usbPrinterName: prefs.getString(_kUsbName) ?? '',
+      usbVendorId: prefs.getInt(_kUsbVendorId) ?? 0,
+      usbProductId: prefs.getInt(_kUsbProductId) ?? 0,
       paperWidth: PaperWidth.fromMm(prefs.getInt(_kPaperWidth) ?? 80),
       printContrast: (prefs.getInt(_kPrintContrast) ?? 55).clamp(0, 100),
       language: (prefs.getString(_kLanguage) ?? 'si') == 'en'
@@ -146,6 +152,9 @@ class SettingsService {
     await prefs.setInt(_kPrinterPort, settings.printerPort);
     await prefs.setString(_kBtName, settings.bluetoothPrinterName);
     await prefs.setString(_kBtAddress, settings.bluetoothPrinterAddress);
+    await prefs.setString(_kUsbName, settings.usbPrinterName);
+    await prefs.setInt(_kUsbVendorId, settings.usbVendorId);
+    await prefs.setInt(_kUsbProductId, settings.usbProductId);
     await prefs.setInt(_kPaperWidth, settings.paperWidth.mm);
     await prefs.setInt(_kPrintContrast, settings.printContrast);
     await prefs.setString(

@@ -15,15 +15,16 @@ enum PaperWidth {
 
 enum PrinterConnectionType {
   wifi('wifi'),
-  bluetooth('bluetooth');
+  bluetooth('bluetooth'),
+  usb('usb');
 
   final String dbValue;
   const PrinterConnectionType(this.dbValue);
 
   static PrinterConnectionType fromDb(String? value) {
-    return value == 'bluetooth'
-        ? PrinterConnectionType.bluetooth
-        : PrinterConnectionType.wifi;
+    if (value == 'bluetooth') return PrinterConnectionType.bluetooth;
+    if (value == 'usb') return PrinterConnectionType.usb;
+    return PrinterConnectionType.wifi;
   }
 }
 
@@ -48,6 +49,9 @@ class ShopSettings {
   final int printerPort;
   final String bluetoothPrinterName;
   final String bluetoothPrinterAddress;
+  final String usbPrinterName;
+  final int usbVendorId;
+  final int usbProductId;
   final PaperWidth paperWidth;
   final int printContrast; // 0 .. 100 (55 = normal)
   final AppLanguage language;
@@ -85,6 +89,9 @@ class ShopSettings {
     this.printerPort = 9100,
     this.bluetoothPrinterName = '',
     this.bluetoothPrinterAddress = '',
+    this.usbPrinterName = '',
+    this.usbVendorId = 0,
+    this.usbProductId = 0,
     this.paperWidth = PaperWidth.mm80,
     this.printContrast = 55,
     this.language = AppLanguage.si,
@@ -138,6 +145,9 @@ class ShopSettings {
     int? printerPort,
     String? bluetoothPrinterName,
     String? bluetoothPrinterAddress,
+    String? usbPrinterName,
+    int? usbVendorId,
+    int? usbProductId,
     PaperWidth? paperWidth,
     int? printContrast,
     AppLanguage? language,
@@ -181,6 +191,9 @@ class ShopSettings {
           bluetoothPrinterName ?? this.bluetoothPrinterName,
       bluetoothPrinterAddress:
           bluetoothPrinterAddress ?? this.bluetoothPrinterAddress,
+      usbPrinterName: usbPrinterName ?? this.usbPrinterName,
+      usbVendorId: usbVendorId ?? this.usbVendorId,
+      usbProductId: usbProductId ?? this.usbProductId,
       paperWidth: paperWidth ?? this.paperWidth,
       printContrast: printContrast ?? this.printContrast,
       language: language ?? this.language,
@@ -221,6 +234,9 @@ class ShopSettings {
       'printer_port': printerPort,
       'bluetooth_printer_name': bluetoothPrinterName,
       'bluetooth_printer_address': bluetoothPrinterAddress,
+      'usb_printer_name': usbPrinterName,
+      'usb_vendor_id': usbVendorId,
+      'usb_product_id': usbProductId,
       'paper_width_mm': paperWidth.mm,
       'print_contrast': printContrast,
       'language': language == AppLanguage.en ? 'en' : 'si',
@@ -275,6 +291,9 @@ class ShopSettings {
       bluetoothPrinterName: (map['bluetooth_printer_name'] as String?) ?? '',
       bluetoothPrinterAddress:
           (map['bluetooth_printer_address'] as String?) ?? '',
+      usbPrinterName: (map['usb_printer_name'] as String?) ?? '',
+      usbVendorId: (map['usb_vendor_id'] as num?)?.toInt() ?? 0,
+      usbProductId: (map['usb_product_id'] as num?)?.toInt() ?? 0,
       paperWidth:
           PaperWidth.fromMm((map['paper_width_mm'] as num?)?.toInt() ?? 80),
       printContrast:

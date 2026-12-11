@@ -687,9 +687,14 @@ class ReceiptRenderer {
       bold: true,
       align: TextAlign.center,
     ));
-    final connInfo = settings.printerType == PrinterConnectionType.bluetooth
-        ? 'BT: ${settings.bluetoothPrinterName.isNotEmpty ? settings.bluetoothPrinterName : settings.bluetoothPrinterAddress}'
-        : 'Wi-Fi: ${settings.printerIp}:${settings.printerPort}';
+    final connInfo = switch (settings.printerType) {
+      PrinterConnectionType.bluetooth =>
+        'BT: ${settings.bluetoothPrinterName.isNotEmpty ? settings.bluetoothPrinterName : settings.bluetoothPrinterAddress}',
+      PrinterConnectionType.usb =>
+        'USB: ${settings.usbPrinterName.isNotEmpty ? settings.usbPrinterName : 'Auto USB'}',
+      PrinterConnectionType.wifi =>
+        'Wi-Fi: ${settings.printerIp}:${settings.printerPort}',
+    };
     lines.add(_TextLine(
       '$connInfo (${settings.paperWidth.mm}mm)',
       align: TextAlign.center,

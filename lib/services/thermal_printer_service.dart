@@ -15,8 +15,29 @@ class PairedBluetoothDevice {
   });
 }
 
+class UsbPrinterDevice {
+  final String name;
+  final int vendorId;
+  final int productId;
+  final String deviceName;
+  final bool isPrinterClass;
+
+  const UsbPrinterDevice({
+    required this.name,
+    required this.vendorId,
+    required this.productId,
+    required this.deviceName,
+    this.isPrinterClass = false,
+  });
+
+  String get idLabel =>
+      'VID:${vendorId.toRadixString(16).padLeft(4, '0').toUpperCase()} '
+      'PID:${productId.toRadixString(16).padLeft(4, '0').toUpperCase()}';
+}
+
 class ThermalPrinterService {
   static const _btChannel = MethodChannel('com.fruitpos/bluetooth_printer');
+  static const _usbChannel = MethodChannel('com.fruitpos/usb_printer');
 
   /// Sends raw ESC/POS bytes directly over Local Wi-Fi / LAN TCP socket (default port 9100).
   Future<void> printRawBytes({
@@ -103,21 +124,75 @@ class ThermalPrinterService {
     }
   }
 
-  /// Automatically prints via Wi-Fi TCP Socket or Bluetooth SPP based on user's printer setting.
+  /// Queries attached USB OTG / USB Host printers via native Android UsbManager.
+  Future<List<UsbPrinterDevice>> getUsbDevices() async {
+    final raw = await _usbChannel.invokeMethod<List<dynamic>>('getUsbDevices');
+    if (raw == null) return const [];
+    return raw
+        .whereType<Map>()
+        .map((m) => UsbPrinterDevice(
+              name: (m['name'] as String?) ?? 'USB Printer',
+              vendorId: (m['vendorId'] as num?)?.toInt() ?? 0,
+              productId: (m['productId'] as num?)?.toInt() ?? 0,
+              deviceName: (m['deviceName'] as String?) ?? '',
+              isPrinterClass: (m['isPrinterClass'] as bool?) ?? false,
+            ))
+        .toList();
+  }
+
+  /// Prints raw ESC/POS bytes over Android USB Host (OTG) Bulk OUT endpoint.
+  Future<void> printUsbBytes({
+    required int vendorId,
+    required int productId,
+    String deviceName = '',
+    required List<int> bytes,
+  }) async {
+    try {
+      await _usbChannel.invokeMethod<bool>('printUsbBytes', {
+        'vendorId': vendorId,
+        'productId': productId,
+        'deviceName': deviceName,
+        'bytes': Uint8List.fromList(bytes),
+      });
+      AppLogService.instance.info(
+        'Printer',
+        'USB print succeeded',
+        details: 'VID:$vendorId PID:$productId (${bytes.length} bytes)',
+      );
+    } catch (e, st) {
+      AppLogService.instance.error(
+        'Printer',
+        'USB print failed (VID:$vendorId PID:$productId)',
+        error: e,
+        stackTrace: st,
+      );
+      rethrow;
+    }
+  }
+
+  /// Automatically prints via Wi-Fi TCP, Bluetooth SPP, or USB OTG based on user's printer setting.
   Future<void> printUsingSettings({
     required ShopSettings settings,
     required List<int> escPosBytes,
   }) {
-    if (settings.printerType == PrinterConnectionType.bluetooth) {
-      return printBluetoothBytes(
-        address: settings.bluetoothPrinterAddress,
-        bytes: escPosBytes,
-      );
+    switch (settings.printerType) {
+      case PrinterConnectionType.bluetooth:
+        return printBluetoothBytes(
+          address: settings.bluetoothPrinterAddress,
+          bytes: escPosBytes,
+        );
+      case PrinterConnectionType.usb:
+        return printUsbBytes(
+          vendorId: settings.usbVendorId,
+          productId: settings.usbProductId,
+          bytes: escPosBytes,
+        );
+      case PrinterConnectionType.wifi:
+        return printRawBytes(
+          ip: settings.printerIp,
+          port: settings.printerPort,
+          bytes: escPosBytes,
+        );
     }
-    return printRawBytes(
-      ip: settings.printerIp,
-      port: settings.printerPort,
-      bytes: escPosBytes,
-    );
   }
 }
