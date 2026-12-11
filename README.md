@@ -1,6 +1,6 @@
 # 🥭 Fruit Wholesale POS (පළතුරු හෝල්සේල් POS පද්ධතිය)
 
-![Version](https://img.shields.io/badge/version-1.1.1-1B7F4B)
+![Version](https://img.shields.io/badge/version-1.1.2-1B7F4B)
 ![Platform](https://img.shields.io/badge/platform-Android-3DDC84)
 ![Flutter](https://img.shields.io/badge/built%20with-Flutter-02569B)
 ![Languages](https://img.shields.io/badge/UI-%E0%B7%83%E0%B7%92%E0%B6%82%E0%B7%84%E0%B6%BD%20%7C%20English-orange)

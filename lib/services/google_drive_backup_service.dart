@@ -162,10 +162,10 @@ class GoogleDriveBackupService {
       final fileMeta = drive.File()
         ..name = fileName
         ..mimeType = 'application/json'
-        ..description = 'Fruit Wholesale POS v1.1.1 Cloud Backup'
+        ..description = 'Fruit Wholesale POS v1.1.2 Cloud Backup'
         ..appProperties = {
           'app': 'fruit_wholesale_pos',
-          'version': '1.1.1',
+          'version': '1.1.2',
         };
 
       final media = drive.Media(

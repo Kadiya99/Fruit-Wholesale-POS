@@ -139,9 +139,11 @@ class Sale {
   final PaymentMode paymentMode;
   final double laborCharge;
   final double transportCharge;
+  final double discount;
   final double totalAmount;
   final double paidAmount;
   final double balanceAmount;
+  final double settledCreditAmount;
   final double commissionTotal;
   final String notes;
   final DateTime createdAt;
@@ -155,9 +157,11 @@ class Sale {
     required this.paymentMode,
     this.laborCharge = 0.0,
     this.transportCharge = 0.0,
+    this.discount = 0.0,
     required this.totalAmount,
     required this.paidAmount,
     required this.balanceAmount,
+    this.settledCreditAmount = 0.0,
     required this.commissionTotal,
     this.notes = '',
     required this.createdAt,
@@ -170,6 +174,17 @@ class Sale {
   int get totalBoxes =>
       items.fold<int>(0, (sum, item) => sum + item.crates);
 
+  /// Remaining unpaid balance on this bill after subsequent customer credit settlements.
+  double get remainingBalance =>
+      (balanceAmount - settledCreditAmount).clamp(0.0, balanceAmount);
+
+  /// Total amount paid on this bill (initial paid + later credit settlements).
+  double get effectivePaidAmount =>
+      (paidAmount + settledCreditAmount).clamp(0.0, totalAmount);
+
+  bool get isCreditSettled =>
+      balanceAmount > 0.001 && remainingBalance <= 0.001;
+
   Map<String, dynamic> toMap() {
     return {
       if (id != null) 'id': id,
@@ -179,9 +194,11 @@ class Sale {
       'payment_mode': paymentMode.dbValue,
       'labor_charge': laborCharge,
       'transport_charge': transportCharge,
+      'discount': discount,
       'total_amount': totalAmount,
       'paid_amount': paidAmount,
       'balance_amount': balanceAmount,
+      'settled_credit_amount': settledCreditAmount,
       'commission_total': commissionTotal,
       'notes': notes,
       'created_at': createdAt.toIso8601String(),
@@ -197,9 +214,12 @@ class Sale {
       paymentMode: PaymentMode.fromDb(map['payment_mode'] as String),
       laborCharge: (map['labor_charge'] as num?)?.toDouble() ?? 0.0,
       transportCharge: (map['transport_charge'] as num?)?.toDouble() ?? 0.0,
+      discount: (map['discount'] as num?)?.toDouble() ?? 0.0,
       totalAmount: (map['total_amount'] as num).toDouble(),
       paidAmount: (map['paid_amount'] as num).toDouble(),
       balanceAmount: (map['balance_amount'] as num).toDouble(),
+      settledCreditAmount:
+          (map['settled_credit_amount'] as num?)?.toDouble() ?? 0.0,
       commissionTotal: (map['commission_total'] as num).toDouble(),
       notes: (map['notes'] as String?) ?? '',
       createdAt: DateTime.parse(map['created_at'] as String),

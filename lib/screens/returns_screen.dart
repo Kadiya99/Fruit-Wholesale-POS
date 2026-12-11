@@ -262,7 +262,7 @@ class _ReturnsScreenState extends State<ReturnsScreen>
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
     final s = state.strings;
-    final sales = state.recentSales;
+    final sales = state.allRecentSales;
 
     if (_selectedSale != null) {
       final match = sales.where((e) => e.id == _selectedSale!.id);

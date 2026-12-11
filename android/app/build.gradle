@@ -22,8 +22,8 @@ android {
         applicationId = "com.fruitpos.fruit_wholesale_pos"
         minSdk = 23
         targetSdk = flutter.targetSdkVersion
-        versionCode = 3
-        versionName = "1.1.1"
+        versionCode = 4
+        versionName = "1.1.2"
         multiDexEnabled = true
     }
 

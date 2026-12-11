@@ -359,4 +359,59 @@ void main() {
     await logger.clearLogs();
     expect(logger.entries, isEmpty);
   });
+
+  test('v1.1.2 Purchased Stock, POS Discount, and Credit Settled bill state', () {
+    final purchased = FruitBatch(
+      id: 10,
+      batchCode: 'PUR-20261211-001',
+      vendorId: 1,
+      vendorName: 'Kamal',
+      fruitName: 'අඹ / Mango',
+      stockUnit: StockUnit.kg,
+      stockSource: StockSource.purchased,
+      purchaseUnitCost: 180.0,
+      purchaseTotalCost: 18000.0,
+      supplierName: 'Dambulla Direct Market',
+      initialWeightKg: 100.0,
+      remainingWeightKg: 60.0,
+      receivedAt: DateTime(2026, 12, 11),
+    );
+    expect(purchased.isPurchased, isTrue);
+    expect(purchased.sourceDisplayName, 'Dambulla Direct Market');
+    final restoredBatch = FruitBatch.fromMap(purchased.toMap());
+    expect(restoredBatch.stockSource, StockSource.purchased);
+    expect(restoredBatch.purchaseUnitCost, 180.0);
+    expect(restoredBatch.purchaseTotalCost, 18000.0);
+    expect(restoredBatch.supplierName, 'Dambulla Direct Market');
+
+    final sale = Sale(
+      id: 5,
+      invoiceNo: '#INV-10005',
+      customerId: 2,
+      customerName: 'Nimal Traders',
+      paymentMode: PaymentMode.partial,
+      discount: 500.0,
+      totalAmount: 9500.0,
+      paidAmount: 4500.0,
+      balanceAmount: 5000.0,
+      settledCreditAmount: 3000.0,
+      commissionTotal: 1000.0,
+      createdAt: DateTime(2026, 12, 11),
+    );
+    expect(sale.discount, 500.0);
+    expect(sale.remainingBalance, 2000.0);
+    expect(sale.effectivePaidAmount, 7500.0);
+    expect(sale.isCreditSettled, isFalse);
+
+    final settledSale = Sale.fromMap({
+      ...sale.toMap(),
+      'settled_credit_amount': 5000.0,
+    });
+    expect(settledSale.remainingBalance, 0.0);
+    expect(settledSale.isCreditSettled, isTrue);
+
+    const en = AppStrings(AppLanguage.en);
+    expect(en.vendorBatches, 'Stocks');
+    expect(en.extraCreditPaid, 'Settle Credit');
+  });
 }

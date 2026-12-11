@@ -60,7 +60,7 @@ class AppStrings {
   String get addVendor => t('නව වෙන්ඩර් කෙනෙක්', 'Add Vendor');
   String get editVendor => t('වෙන්ඩර් සංස්කරණය', 'Edit Vendor');
   String get villageArea => t('ගම / ප්‍රදේශය', 'Village / Area');
-  String get vendorBatches => t('තොග (Lots)', 'Batches / Lots');
+  String get vendorBatches => t('තොග (Stocks)', 'Stocks');
   String get addBatch => t('බඩු භාරගැනීම (Stock In)', 'Stock In / New Lot');
   String get batchCode => t('තොග කේතය (Batch ID)', 'Batch ID / Lot No');
   String get fruitType => t('පළතුරු වර්ගය', 'Fruit Type');
@@ -244,7 +244,7 @@ class AppStrings {
   String get darkContrast => t('තද (Dark)', 'Dark');
   String get quickPayments => t('ක්ෂණික ගෙවීම්', 'Quick Payments');
   String get laborPayment => t('කම්කරු ගෙවීම', 'Labor Payment');
-  String get extraCreditPaid => t('අමතර ණය ගෙවීම', 'Extra Credit Paid');
+  String get extraCreditPaid => t('ණය පියවීම', 'Settle Credit');
   String get workerName => t('කම්කරුවාගේ නම / විස්තරය', 'Worker Name / Description');
   String get laborPaymentsToday => t('අද කම්කරු ගෙවීම්', "Today's Labor Payments");
   String get autoRefreshTitle => t('ස්වයංක්‍රීය යාවත්කාලීන කාලය (Auto Refresh)', 'Auto Refresh Interval');
@@ -320,4 +320,21 @@ class AppStrings {
   String get logFilterWarnings => t('අවවාද', 'Warnings');
   String get logFilterInfo => t('තොරතුරු', 'Info');
   String get noLogsYet => t('තවම ලොග් සටහන් නොමැත', 'No log entries yet');
+
+  // v1.1.2 additions
+  String get vendorStock => t('වෙන්ඩර් තොග', 'Vendor Stock');
+  String get purchasedStock => t('මිලදී ගත් තොග', 'Purchased Stock');
+  String get selectStockType => t('තොග වර්ගය තෝරන්න', 'Select Stock Type');
+  String get purchaseUnitPrice => t('මිලදී ගත් ඒකක මිල (Rs.)', 'Purchase Unit Cost (Rs.)');
+  String get purchaseTotalCost => t('මුළු මිලදී ගැනීමේ වියදම', 'Total Purchase Cost');
+  String get supplierNameOpt => t('සැපයුම්කරු / විකුණුම්කරු (විකල්ප)', 'Supplier / Seller (Optional)');
+  String get purchasedHistoryReport => t('මිලදී ගත් ඉතිහාසය', 'Purchased History');
+  String get discount => t('වට්ටම (Discount)', 'Discount');
+  String get laborHistory => t('කම්කරු ගෙවීම් ඉතිහාසය', 'Labor History');
+  String get history => t('ඉතිහාසය', 'History');
+  String get printReport => t('වාර්තාව මුද්‍රණය', 'Print Report');
+  String get briefHistory => t('කෙටි ඉතිහාසය', 'Brief History');
+  String get creditSettledBadge => t('ණය පියවා ඇත', 'Settled');
+  String get allDates => t('සියලු දින', 'All Dates');
+  String get selectedDateOnly => t('තෝරාගත් දිනය', 'Selected Date');
 }

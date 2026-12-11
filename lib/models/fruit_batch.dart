@@ -10,6 +10,18 @@ enum StockUnit {
   }
 }
 
+enum StockSource {
+  vendor('vendor'),
+  purchased('purchased');
+
+  final String dbValue;
+  const StockSource(this.dbValue);
+
+  static StockSource fromDb(String? value) {
+    return value == 'purchased' ? StockSource.purchased : StockSource.vendor;
+  }
+}
+
 class FruitBatch {
   final int? id;
   final String batchCode;
@@ -18,6 +30,10 @@ class FruitBatch {
   final String vendorArea;
   final String fruitName;
   final StockUnit stockUnit;
+  final StockSource stockSource;
+  final double purchaseUnitCost;
+  final double purchaseTotalCost;
+  final String supplierName;
   final double initialWeightKg;
   final double remainingWeightKg;
   final int initialCrates;
@@ -34,6 +50,10 @@ class FruitBatch {
     this.vendorArea = '',
     required this.fruitName,
     this.stockUnit = StockUnit.kg,
+    this.stockSource = StockSource.vendor,
+    this.purchaseUnitCost = 0.0,
+    this.purchaseTotalCost = 0.0,
+    this.supplierName = '',
     required this.initialWeightKg,
     required this.remainingWeightKg,
     this.initialCrates = 0,
@@ -44,6 +64,8 @@ class FruitBatch {
   });
 
   bool get isBoxes => stockUnit == StockUnit.boxes;
+  bool get isPurchased => stockSource == StockSource.purchased;
+  bool get isVendorStock => stockSource == StockSource.vendor;
 
   double get initialQuantity =>
       isBoxes ? initialCrates.toDouble() : initialWeightKg;
@@ -57,6 +79,9 @@ class FruitBatch {
   String get vendorDisplayName =>
       vendorArea.trim().isNotEmpty ? '$vendorName (${vendorArea.trim()})' : vendorName;
 
+  String get sourceDisplayName =>
+      supplierName.trim().isNotEmpty ? supplierName.trim() : vendorDisplayName;
+
   double get soldWeightKg =>
       (initialWeightKg - remainingWeightKg).clamp(0.0, initialWeightKg);
 
@@ -68,6 +93,10 @@ class FruitBatch {
     String? vendorArea,
     String? fruitName,
     StockUnit? stockUnit,
+    StockSource? stockSource,
+    double? purchaseUnitCost,
+    double? purchaseTotalCost,
+    String? supplierName,
     double? initialWeightKg,
     double? remainingWeightKg,
     int? initialCrates,
@@ -84,6 +113,10 @@ class FruitBatch {
       vendorArea: vendorArea ?? this.vendorArea,
       fruitName: fruitName ?? this.fruitName,
       stockUnit: stockUnit ?? this.stockUnit,
+      stockSource: stockSource ?? this.stockSource,
+      purchaseUnitCost: purchaseUnitCost ?? this.purchaseUnitCost,
+      purchaseTotalCost: purchaseTotalCost ?? this.purchaseTotalCost,
+      supplierName: supplierName ?? this.supplierName,
       initialWeightKg: initialWeightKg ?? this.initialWeightKg,
       remainingWeightKg: remainingWeightKg ?? this.remainingWeightKg,
       initialCrates: initialCrates ?? this.initialCrates,
@@ -101,6 +134,10 @@ class FruitBatch {
       'vendor_id': vendorId,
       'fruit_name': fruitName,
       'stock_unit': stockUnit.dbValue,
+      'stock_source': stockSource.dbValue,
+      'purchase_unit_cost': purchaseUnitCost,
+      'purchase_total_cost': purchaseTotalCost,
+      'supplier_name': supplierName,
       'initial_weight_kg': initialWeightKg,
       'remaining_weight_kg': remainingWeightKg,
       'initial_crates': initialCrates,
@@ -120,6 +157,11 @@ class FruitBatch {
       vendorArea: (map['vendor_area'] as String?) ?? '',
       fruitName: map['fruit_name'] as String,
       stockUnit: StockUnit.fromDb(map['stock_unit'] as String?),
+      stockSource: StockSource.fromDb(map['stock_source'] as String?),
+      purchaseUnitCost: (map['purchase_unit_cost'] as num?)?.toDouble() ?? 0.0,
+      purchaseTotalCost:
+          (map['purchase_total_cost'] as num?)?.toDouble() ?? 0.0,
+      supplierName: (map['supplier_name'] as String?) ?? '',
       initialWeightKg: (map['initial_weight_kg'] as num).toDouble(),
       remainingWeightKg: (map['remaining_weight_kg'] as num).toDouble(),
       initialCrates: (map['initial_crates'] as num?)?.toInt() ?? 0,

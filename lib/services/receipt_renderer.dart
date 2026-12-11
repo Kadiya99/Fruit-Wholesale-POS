@@ -14,6 +14,7 @@ import '../models/sale.dart';
 import '../models/sale_return.dart';
 import '../models/shop_settings.dart';
 import '../models/vendor_settlement.dart';
+import 'database_service.dart';
 
 class RenderedReceipt {
   final Uint8List previewPngBytes;
@@ -196,7 +197,9 @@ class ReceiptRenderer {
         '${sale.totalBoxes}',
       ));
     }
-    if (sale.laborCharge > 0 || sale.transportCharge > 0) {
+    if (sale.laborCharge > 0 ||
+        sale.transportCharge > 0 ||
+        sale.discount > 0) {
       lines.add(_KeyValueLine(
         strings.rcSubtotal,
         '${strings.currency} ${_moneyFmt.format(sale.itemsSubtotal)}',
@@ -213,6 +216,12 @@ class ReceiptRenderer {
           '+ ${strings.currency} ${_moneyFmt.format(sale.transportCharge)}',
         ));
       }
+      if (sale.discount > 0) {
+        lines.add(_KeyValueLine(
+          strings.discount,
+          '- ${strings.currency} ${_moneyFmt.format(sale.discount)}',
+        ));
+      }
     }
     lines.add(_KeyValueLine(
       strings.rcGrandTotal,
@@ -222,12 +231,12 @@ class ReceiptRenderer {
     ));
     lines.add(_KeyValueLine(
       strings.rcPaid,
-      '${strings.currency} ${_moneyFmt.format(sale.paidAmount)}',
+      '${strings.currency} ${_moneyFmt.format(sale.effectivePaidAmount)}',
     ));
-    if (sale.balanceAmount > 0) {
+    if (sale.remainingBalance > 0.001) {
       lines.add(_KeyValueLine(
         strings.rcBalance,
-        '${strings.currency} ${_moneyFmt.format(sale.balanceAmount)}',
+        '${strings.currency} ${_moneyFmt.format(sale.remainingBalance)}',
         bold: true,
       ));
     }
@@ -235,6 +244,90 @@ class ReceiptRenderer {
       strings.rcPaymentMethod,
       _paymentModeLabel(sale.paymentMode, strings),
     ));
+    lines.add(_Divider());
+    _addFooterLines(lines, settings, strings, width);
+    lines.add(_Divider(doubleLine: true));
+
+    return _composeReceipt(
+      width: width,
+      headerImagePath: settings.thermalHeaderPath,
+      logoScalePercent: settings.thermalLogoScale,
+      printContrast: settings.printContrast,
+      elements: lines,
+    );
+  }
+
+  static Future<RenderedReceipt> renderDailySalesReportReceipt({
+    required DailyReportSummary summary,
+    required ShopSettings settings,
+    required AppStrings strings,
+    String? sectionTitle,
+    List<String> detailLines = const [],
+  }) async {
+    final width = settings.paperWidth.pixelWidth;
+    final lines = <_ReceiptElement>[];
+
+    _addShopHeaderLines(lines, settings, strings, width);
+    lines.add(_Divider(doubleLine: true));
+    lines.add(_TextLine(
+      sectionTitle ?? strings.dailySalesReport,
+      fontSize: width > 400 ? 22 : 17,
+      bold: true,
+      align: TextAlign.center,
+    ));
+    lines.add(_KeyValueLine(
+      strings.date,
+      _dateFmt.format(summary.date),
+    ));
+    lines.add(_Divider());
+
+    if (detailLines.isEmpty) {
+      lines.add(_KeyValueLine(
+        strings.t('බිල්පත් ගණන', 'Total Invoices'),
+        '${summary.invoiceCount}',
+      ));
+      lines.add(_KeyValueLine(
+        strings.todaySales,
+        '${strings.currency} ${_moneyFmt.format(summary.totalSales)}',
+        bold: true,
+      ));
+      lines.add(_KeyValueLine(
+        strings.cashSales,
+        '${strings.currency} ${_moneyFmt.format(summary.cashSales + summary.partialCashCollected)}',
+      ));
+      lines.add(_KeyValueLine(
+        strings.creditSales,
+        '${strings.currency} ${_moneyFmt.format(summary.creditGiven)}',
+      ));
+      lines.add(_KeyValueLine(
+        strings.creditCollected,
+        '${strings.currency} ${_moneyFmt.format(summary.creditPaymentsCollected)}',
+      ));
+      lines.add(_KeyValueLine(
+        strings.todayReturns,
+        '${strings.currency} ${_moneyFmt.format(summary.totalReturns)}',
+      ));
+      lines.add(_KeyValueLine(
+        strings.laborPaymentsToday,
+        '${strings.currency} ${_moneyFmt.format(summary.laborPaymentsTotal)}',
+      ));
+      lines.add(_KeyValueLine(
+        strings.todayCommission,
+        '${strings.currency} ${_moneyFmt.format(summary.totalCommission)}',
+      ));
+      lines.add(_Divider());
+      lines.add(_KeyValueLine(
+        strings.cashInHand,
+        '${strings.currency} ${_moneyFmt.format(summary.totalCashInHand)}',
+        bold: true,
+        large: true,
+      ));
+    } else {
+      for (final d in detailLines) {
+        lines.add(_TextLine(d, fontSize: width > 400 ? 18 : 14));
+      }
+    }
+
     lines.add(_Divider());
     _addFooterLines(lines, settings, strings, width);
     lines.add(_Divider(doubleLine: true));

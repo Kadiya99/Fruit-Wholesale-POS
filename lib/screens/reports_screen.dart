@@ -1,11 +1,29 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../models/customer.dart';
+import '../models/fruit_catalog_item.dart';
+import '../models/labor_payment.dart';
+import '../models/sale.dart';
+import '../models/sale_return.dart';
 import '../providers/app_state.dart';
 import '../services/database_service.dart';
 import '../services/pdf_report_service.dart';
+import '../services/receipt_renderer.dart';
 import '../widgets/license_gate.dart';
+import '../widgets/receipt_preview_dialog.dart';
+
+enum _DailyMetricKind {
+  invoices,
+  totalSales,
+  cashSales,
+  creditGiven,
+  creditCollected,
+  returns,
+  laborPayments,
+  cashInHand,
+}
 
 class ReportsScreen extends StatefulWidget {
   const ReportsScreen({super.key});
@@ -18,17 +36,24 @@ class _ReportsScreenState extends State<ReportsScreen>
     with SingleTickerProviderStateMixin {
   late final TabController _tabCtrl;
   DateTime _selectedDate = DateTime.now();
+  bool _purchasedFilterByDate = false;
   static final _money = NumberFormat('#,##0.00');
   static final _dateFmt = DateFormat('yyyy-MM-dd');
+  static final _timeFmt = DateFormat('HH:mm');
+  static final _dateTimeFmt = DateFormat('yyyy-MM-dd HH:mm');
 
   DailyReportSummary? _dailySummary;
   List<Map<String, dynamic>> _commissionRows = [];
+  List<Sale> _dateSales = [];
+  List<CreditPayment> _dateCreditPayments = [];
+  List<SaleReturn> _dateReturns = [];
+  List<LaborPayment> _dateLaborPayments = [];
   bool _loading = true;
 
   @override
   void initState() {
     super.initState();
-    _tabCtrl = TabController(length: 4, vsync: this);
+    _tabCtrl = TabController(length: 5, vsync: this);
     _loadDateData();
   }
 
@@ -40,13 +65,21 @@ class _ReportsScreenState extends State<ReportsScreen>
 
   Future<void> _loadDateData() async {
     setState(() => _loading = true);
-    final summary = await DatabaseService.instance.getDailySummary(_selectedDate);
-    final rows =
-        await DatabaseService.instance.getCommissionBreakdownForDate(_selectedDate);
+    final db = DatabaseService.instance;
+    final summary = await db.getDailySummary(_selectedDate);
+    final rows = await db.getCommissionBreakdownForDate(_selectedDate);
+    final sales = await db.getSalesForDate(_selectedDate);
+    final creditPayments = await db.getCreditPaymentsForDate(_selectedDate);
+    final returns = await db.getSaleReturnsForDate(_selectedDate);
+    final labor = await db.getLaborPaymentsForDate(_selectedDate);
     if (!mounted) return;
     setState(() {
       _dailySummary = summary;
       _commissionRows = rows;
+      _dateSales = sales;
+      _dateCreditPayments = creditPayments;
+      _dateReturns = returns;
+      _dateLaborPayments = labor;
       _loading = false;
     });
   }
@@ -62,6 +95,565 @@ class _ReportsScreenState extends State<ReportsScreen>
       setState(() => _selectedDate = picked);
       await _loadDateData();
     }
+  }
+
+  Future<void> _printDailyReport({
+    String? sectionTitle,
+    List<String> detailLines = const [],
+  }) async {
+    if (_dailySummary == null) return;
+    final state = context.read<AppState>();
+    final rendered = await ReceiptRenderer.renderDailySalesReportReceipt(
+      summary: _dailySummary!,
+      settings: state.settings,
+      strings: state.strings,
+      sectionTitle: sectionTitle,
+      detailLines: detailLines,
+    );
+    if (!mounted) return;
+    await ReceiptPreviewDialog.show(
+      context,
+      rendered: rendered,
+      title: sectionTitle ??
+          '${state.strings.dailySalesReport} (${_dateFmt.format(_selectedDate)})',
+    );
+  }
+
+  Future<void> _openDailyMetricHistory(_DailyMetricKind kind) async {
+    final state = context.read<AppState>();
+    final s = state.strings;
+    final d = _dailySummary!;
+
+    late final String title;
+    final List<Widget> items = [];
+    final List<String> printLines = [];
+
+    switch (kind) {
+      case _DailyMetricKind.invoices:
+      case _DailyMetricKind.totalSales:
+        title = kind == _DailyMetricKind.invoices
+            ? s.t('බිල්පත් ගණන', 'Total Invoices')
+            : s.todaySales;
+        for (final sale in _dateSales) {
+          printLines.add(
+            '${sale.invoiceNo} ${_timeFmt.format(sale.createdAt)} ${sale.customerName} = ${s.currency} ${_money.format(sale.totalAmount)}',
+          );
+          items.add(Card(
+            margin: const EdgeInsets.only(bottom: 8),
+            child: ListTile(
+              leading: const CircleAvatar(child: Icon(Icons.receipt_long)),
+              title: Text(
+                '${sale.invoiceNo} • ${sale.customerName}',
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+              subtitle: Text(
+                '${_timeFmt.format(sale.createdAt)} • ${sale.paymentMode.dbValue.toUpperCase()}${sale.discount > 0 ? ' • ${s.discount}: -${_money.format(sale.discount)}' : ''}',
+              ),
+              trailing: Text(
+                '${s.currency} ${_money.format(sale.totalAmount)}',
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+              onTap: () async {
+                final rendered = await ReceiptRenderer.renderSaleReceipt(
+                  sale: sale,
+                  settings: state.settings,
+                  strings: s,
+                );
+                if (!mounted) return;
+                await ReceiptPreviewDialog.show(
+                  context,
+                  rendered: rendered,
+                  title: sale.invoiceNo,
+                );
+              },
+            ),
+          ));
+        }
+        printLines.add(
+          '${s.total}: ${s.currency} ${_money.format(d.totalSales)} (${d.invoiceCount})',
+        );
+        break;
+
+      case _DailyMetricKind.cashSales:
+        title = s.cashSales;
+        final cashList = _dateSales
+            .where((sale) =>
+                sale.paymentMode == PaymentMode.cash ||
+                (sale.paymentMode == PaymentMode.partial &&
+                    sale.paidAmount > 0))
+            .toList();
+        for (final sale in cashList) {
+          printLines.add(
+            '${sale.invoiceNo} ${_timeFmt.format(sale.createdAt)} ${sale.customerName}: ${s.currency} ${_money.format(sale.paidAmount)}',
+          );
+          items.add(Card(
+            margin: const EdgeInsets.only(bottom: 8),
+            child: ListTile(
+              leading: const CircleAvatar(child: Icon(Icons.payments_outlined)),
+              title: Text(
+                '${sale.invoiceNo} • ${sale.customerName}',
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+              subtitle: Text(
+                '${_timeFmt.format(sale.createdAt)} • ${sale.paymentMode.dbValue.toUpperCase()}',
+              ),
+              trailing: Text(
+                '${s.currency} ${_money.format(sale.paidAmount)}',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: Colors.green.shade700,
+                ),
+              ),
+            ),
+          ));
+        }
+        printLines.add(
+          '${s.total}: ${s.currency} ${_money.format(d.cashSales + d.partialCashCollected)}',
+        );
+        break;
+
+      case _DailyMetricKind.creditGiven:
+        title = s.creditSales;
+        final creditList =
+            _dateSales.where((sale) => sale.balanceAmount > 0.001).toList();
+        for (final sale in creditList) {
+          printLines.add(
+            '${sale.invoiceNo} ${sale.customerName}: ${s.currency} ${_money.format(sale.balanceAmount)}',
+          );
+          items.add(Card(
+            margin: const EdgeInsets.only(bottom: 8),
+            child: ListTile(
+              leading: const CircleAvatar(child: Icon(Icons.credit_score)),
+              title: Text(
+                '${sale.invoiceNo} • ${sale.customerName}',
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+              subtitle: Text(
+                '${_timeFmt.format(sale.createdAt)} • ${s.t("ඉතිරි", "Open")}: ${s.currency} ${_money.format(sale.remainingBalance)}',
+              ),
+              trailing: Text(
+                '${s.currency} ${_money.format(sale.balanceAmount)}',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: Colors.orange.shade800,
+                ),
+              ),
+            ),
+          ));
+        }
+        printLines.add(
+          '${s.total}: ${s.currency} ${_money.format(d.creditGiven)}',
+        );
+        break;
+
+      case _DailyMetricKind.creditCollected:
+        title = s.creditCollected;
+        for (final cp in _dateCreditPayments) {
+          printLines.add(
+            '${cp.receiptNo} ${_timeFmt.format(cp.paidAt)} ${cp.customerName}: ${s.currency} ${_money.format(cp.amount)}',
+          );
+          items.add(Card(
+            margin: const EdgeInsets.only(bottom: 8),
+            child: ListTile(
+              leading: const CircleAvatar(
+                child: Icon(Icons.account_balance_wallet_outlined),
+              ),
+              title: Text(
+                '${cp.receiptNo} • ${cp.customerName}',
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+              subtitle: Text(
+                '${_timeFmt.format(cp.paidAt)}${cp.notes.isNotEmpty ? ' • ${cp.notes}' : ''}',
+              ),
+              trailing: Text(
+                '${s.currency} ${_money.format(cp.amount)}',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: Colors.indigo.shade700,
+                ),
+              ),
+            ),
+          ));
+        }
+        printLines.add(
+          '${s.total}: ${s.currency} ${_money.format(d.creditPaymentsCollected)}',
+        );
+        break;
+
+      case _DailyMetricKind.returns:
+        title = s.todayReturns;
+        for (final r in _dateReturns) {
+          final fruit = FruitCatalogItem.resolveForLanguage(
+            r.fruitName,
+            state.settings.language,
+          );
+          printLines.add(
+            '${r.returnNo} (${r.invoiceNo}) $fruit: ${s.currency} ${_money.format(r.returnAmount)}',
+          );
+          items.add(Card(
+            margin: const EdgeInsets.only(bottom: 8),
+            child: ListTile(
+              leading: const CircleAvatar(
+                child: Icon(Icons.assignment_return_outlined),
+              ),
+              title: Text(
+                '${r.returnNo} • $fruit',
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+              subtitle: Text(
+                '${r.invoiceNo} • ${r.customerName} • ${_timeFmt.format(r.createdAt)}',
+              ),
+              trailing: Text(
+                '${s.currency} ${_money.format(r.returnAmount)}',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: Colors.red.shade700,
+                ),
+              ),
+            ),
+          ));
+        }
+        printLines.add(
+          '${s.total}: ${s.currency} ${_money.format(d.totalReturns)}',
+        );
+        break;
+
+      case _DailyMetricKind.laborPayments:
+        title = s.laborPaymentsToday;
+        for (final lp in _dateLaborPayments) {
+          printLines.add(
+            '${lp.voucherNo} ${_timeFmt.format(lp.paidAt)} ${lp.workerName}: ${s.currency} ${_money.format(lp.amount)}',
+          );
+          items.add(Card(
+            margin: const EdgeInsets.only(bottom: 8),
+            child: ListTile(
+              leading: const CircleAvatar(
+                child: Icon(Icons.engineering_outlined),
+              ),
+              title: Text(
+                '${lp.voucherNo} • ${lp.workerName}',
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+              subtitle: Text(
+                '${_timeFmt.format(lp.paidAt)}${lp.notes.isNotEmpty ? ' • ${lp.notes}' : ''}',
+              ),
+              trailing: Text(
+                '${s.currency} ${_money.format(lp.amount)}',
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+            ),
+          ));
+        }
+        printLines.add(
+          '${s.total}: ${s.currency} ${_money.format(d.laborPaymentsTotal)}',
+        );
+        break;
+
+      case _DailyMetricKind.cashInHand:
+        title = s.cashInHand;
+        final breakdown = [
+          (s.cashSales, '+ ${s.currency} ${_money.format(d.cashSales)}'),
+          (
+            s.payPartial,
+            '+ ${s.currency} ${_money.format(d.partialCashCollected)}'
+          ),
+          (
+            s.creditCollected,
+            '+ ${s.currency} ${_money.format(d.creditPaymentsCollected)}'
+          ),
+          (s.refundCash, '- ${s.currency} ${_money.format(d.cashRefunds)}'),
+          (
+            s.laborPaymentsToday,
+            '- ${s.currency} ${_money.format(d.laborPaymentsTotal)}'
+          ),
+          (s.cashInHand, '${s.currency} ${_money.format(d.totalCashInHand)}'),
+        ];
+        for (final row in breakdown) {
+          printLines.add('${row.$1}: ${row.$2}');
+          items.add(Card(
+            margin: const EdgeInsets.only(bottom: 6),
+            child: ListTile(
+              dense: true,
+              title: Text(row.$1),
+              trailing: Text(
+                row.$2,
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+            ),
+          ));
+        }
+        break;
+    }
+
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.72,
+        maxChildSize: 0.92,
+        builder: (ctx, scrollCtrl) => Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '$title — ${s.briefHistory}',
+                          style: Theme.of(context)
+                              .textTheme
+                              .titleMedium
+                              ?.copyWith(fontWeight: FontWeight.bold),
+                        ),
+                        Text(
+                          _dateFmt.format(_selectedDate),
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ),
+                  FilledButton.tonalIcon(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      _printDailyReport(
+                        sectionTitle: title,
+                        detailLines: printLines,
+                      );
+                    },
+                    icon: const Icon(Icons.print_outlined, size: 18),
+                    label: Text(s.printReport),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close),
+                    onPressed: () => Navigator.pop(ctx),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            Expanded(
+              child: items.isEmpty
+                  ? Center(child: Text(s.noData))
+                  : ListView(
+                      controller: scrollCtrl,
+                      padding: const EdgeInsets.all(12),
+                      children: items,
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openVendorBriefHistory(VendorUnsettledSummary sum) async {
+    final state = context.read<AppState>();
+    final s = state.strings;
+    final db = DatabaseService.instance;
+    final vendorId = sum.vendor.id!;
+
+    final batches = await db.getBatchesForVendor(vendorId);
+    final unsettledItems = await db.getUnsettledSaleItemsForVendor(vendorId);
+    final settlements = await db.getVendorSettlements(vendorId: vendorId);
+
+    if (!mounted) return;
+    final stockText = [
+      if (sum.remainingStockKg > 0.001)
+        '${sum.remainingStockKg.toStringAsFixed(1)} Kg',
+      if (sum.remainingStockBoxes > 0)
+        '${sum.remainingStockBoxes} ${s.unitBoxes}',
+    ].join(' + ');
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.78,
+        maxChildSize: 0.94,
+        builder: (ctx, scrollCtrl) => Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          sum.vendor.displayNameWithArea,
+                          style: Theme.of(context)
+                              .textTheme
+                              .titleMedium
+                              ?.copyWith(fontWeight: FontWeight.bold),
+                        ),
+                        if (sum.vendor.phone.trim().isNotEmpty)
+                          Text(
+                            sum.vendor.phone,
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                      ],
+                    ),
+                  ),
+                  FilledButton.tonalIcon(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      _printDailyReport(
+                        sectionTitle:
+                            '${s.vendorStatementReport}: ${sum.vendor.name}',
+                        detailLines: [
+                          '${s.t("ඉතිරි තොග", "Remaining Stock")}: ${stockText.isEmpty ? "0" : stockText}',
+                          '${s.grossSales}: ${s.currency} ${_money.format(sum.unsettledGrossSales)}',
+                          '${s.commission10}: ${s.currency} ${_money.format(sum.unsettledCommission)}',
+                          '${s.vendorPayable90}: ${s.currency} ${_money.format(sum.unsettledPayable)}',
+                          if (settlements.isNotEmpty)
+                            '${s.settlementHistory}: ${settlements.length}',
+                        ],
+                      );
+                    },
+                    icon: const Icon(Icons.print_outlined, size: 18),
+                    label: Text(s.printReport),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close),
+                    onPressed: () => Navigator.pop(ctx),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            Expanded(
+              child: ListView(
+                controller: scrollCtrl,
+                padding: const EdgeInsets.all(14),
+                children: [
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        children: [
+                          _kv(
+                            s.t('ඉතිරි තොග', 'Remaining Stock'),
+                            stockText.isEmpty ? '0' : stockText,
+                          ),
+                          _kv(
+                            s.grossSales,
+                            '${s.currency} ${_money.format(sum.unsettledGrossSales)}',
+                          ),
+                          _kv(
+                            s.commission10,
+                            '${s.currency} ${_money.format(sum.unsettledCommission)}',
+                          ),
+                          _kv(
+                            s.vendorPayable90,
+                            '${s.currency} ${_money.format(sum.unsettledPayable)}',
+                            bold: true,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    '${s.rcSoldItems} (${s.unsettled}: ${unsettledItems.length})',
+                    style: Theme.of(context)
+                        .textTheme
+                        .titleSmall
+                        ?.copyWith(fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 6),
+                  if (unsettledItems.isEmpty)
+                    Text(s.noData, style: Theme.of(context).textTheme.bodySmall)
+                  else
+                    ...unsettledItems.take(10).map((it) {
+                      final fruit = FruitCatalogItem.resolveForLanguage(
+                        it.fruitName,
+                        state.settings.language,
+                      );
+                      final qty = it.pricedByBox
+                          ? '${it.crates} ${s.unitBoxes}'
+                          : '${it.weightKg.toStringAsFixed(1)} Kg';
+                      return Card(
+                        margin: const EdgeInsets.only(bottom: 6),
+                        child: ListTile(
+                          dense: true,
+                          title: Text('$fruit (${it.batchCode})'),
+                          subtitle: Text('$qty × ${s.currency} ${it.unitPrice.toStringAsFixed(0)}'),
+                          trailing: Text(
+                            '${s.currency} ${_money.format(it.lineTotal)}',
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                      );
+                    }),
+                  const SizedBox(height: 12),
+                  Text(
+                    '${s.vendorBatches} (${batches.length})',
+                    style: Theme.of(context)
+                        .textTheme
+                        .titleSmall
+                        ?.copyWith(fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 6),
+                  if (batches.isEmpty)
+                    Text(s.noData, style: Theme.of(context).textTheme.bodySmall)
+                  else
+                    ...batches.take(8).map((b) {
+                      final qty = b.isBoxes
+                          ? '${b.remainingCrates}/${b.initialCrates} ${s.unitBoxes}'
+                          : '${b.remainingWeightKg.toStringAsFixed(1)}/${b.initialWeightKg.toStringAsFixed(1)} Kg';
+                      return Card(
+                        margin: const EdgeInsets.only(bottom: 6),
+                        child: ListTile(
+                          dense: true,
+                          title: Text('${b.fruitName} • ${b.batchCode}'),
+                          subtitle: Text(
+                            '${_dateTimeFmt.format(b.receivedAt)} • ${b.isPurchased ? s.purchasedStock : s.vendorStock}',
+                          ),
+                          trailing: Text(qty),
+                        ),
+                      );
+                    }),
+                  const SizedBox(height: 12),
+                  Text(
+                    '${s.settlementHistory} (${settlements.length})',
+                    style: Theme.of(context)
+                        .textTheme
+                        .titleSmall
+                        ?.copyWith(fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 6),
+                  if (settlements.isEmpty)
+                    Text(s.noData, style: Theme.of(context).textTheme.bodySmall)
+                  else
+                    ...settlements.take(8).map((st) => Card(
+                          margin: const EdgeInsets.only(bottom: 6),
+                          child: ListTile(
+                            dense: true,
+                            title: Text(st.settlementNo),
+                            subtitle: Text(_dateTimeFmt.format(st.settledAt)),
+                            trailing: Text(
+                              '${s.currency} ${_money.format(st.netPayable)}',
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                color: Colors.green.shade700,
+                              ),
+                            ),
+                          ),
+                        )),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
@@ -91,6 +683,11 @@ class _ReportsScreenState extends State<ReportsScreen>
             label: Text(_dateFmt.format(_selectedDate)),
           ),
           IconButton(
+            tooltip: s.printReport,
+            icon: const Icon(Icons.print_outlined),
+            onPressed: _dailySummary == null ? null : () => _printDailyReport(),
+          ),
+          IconButton(
             tooltip: s.sharePdf,
             icon: const Icon(Icons.picture_as_pdf_outlined),
             onPressed: _dailySummary == null
@@ -110,6 +707,7 @@ class _ReportsScreenState extends State<ReportsScreen>
             Tab(text: s.dailyCommissionReport),
             Tab(text: s.vendorStatementReport),
             Tab(text: s.customerOutstandingReport),
+            Tab(text: s.purchasedHistoryReport),
           ],
         ),
       ),
@@ -118,14 +716,16 @@ class _ReportsScreenState extends State<ReportsScreen>
           : TabBarView(
               controller: _tabCtrl,
               children: [
-                // 1. Daily Sales Report
+                // 1. Daily Sales Report (Clickable brief history + Print Report)
                 _buildDailySalesTab(context),
                 // 2. Daily Commission Report
                 _buildCommissionTab(context),
-                // 3. Vendor Statement
+                // 3. Vendor Statement (Simplified list, tap vendor for brief history)
                 _buildVendorStatementTab(context, state),
                 // 4. Customer Outstanding
                 _buildCustomerOutstandingTab(context, state),
+                // 5. Purchased Stock History
+                _buildPurchasedHistoryTab(context, state),
               ],
             ),
     );
@@ -144,42 +744,53 @@ class _ReportsScreenState extends State<ReportsScreen>
             value: '${d.invoiceCount}',
             icon: Icons.receipt_long,
             color: Colors.blueGrey,
+            onTap: () => _openDailyMetricHistory(_DailyMetricKind.invoices),
           ),
           _MetricTile(
             title: s.todaySales,
             value: '${s.currency} ${_money.format(d.totalSales)}',
             icon: Icons.point_of_sale,
             color: Colors.teal,
+            onTap: () => _openDailyMetricHistory(_DailyMetricKind.totalSales),
           ),
           _MetricTile(
             title: s.cashSales,
-            value: '${s.currency} ${_money.format(d.cashSales + d.partialCashCollected)}',
+            value:
+                '${s.currency} ${_money.format(d.cashSales + d.partialCashCollected)}',
             icon: Icons.payments_outlined,
             color: Colors.green,
+            onTap: () => _openDailyMetricHistory(_DailyMetricKind.cashSales),
           ),
           _MetricTile(
             title: s.creditSales,
             value: '${s.currency} ${_money.format(d.creditGiven)}',
             icon: Icons.credit_score,
             color: Colors.orange,
+            onTap: () => _openDailyMetricHistory(_DailyMetricKind.creditGiven),
           ),
           _MetricTile(
             title: s.creditCollected,
-            value: '${s.currency} ${_money.format(d.creditPaymentsCollected)}',
+            value:
+                '${s.currency} ${_money.format(d.creditPaymentsCollected)}',
             icon: Icons.account_balance_wallet_outlined,
             color: Colors.indigo,
+            onTap: () =>
+                _openDailyMetricHistory(_DailyMetricKind.creditCollected),
           ),
           _MetricTile(
             title: s.todayReturns,
             value: '${s.currency} ${_money.format(d.totalReturns)}',
             icon: Icons.assignment_return_outlined,
             color: Colors.red.shade700,
+            onTap: () => _openDailyMetricHistory(_DailyMetricKind.returns),
           ),
           _MetricTile(
             title: s.laborPaymentsToday,
             value: '${s.currency} ${_money.format(d.laborPaymentsTotal)}',
             icon: Icons.engineering_outlined,
             color: Colors.deepOrange,
+            onTap: () =>
+                _openDailyMetricHistory(_DailyMetricKind.laborPayments),
           ),
           _MetricTile(
             title: s.cashInHand,
@@ -187,6 +798,13 @@ class _ReportsScreenState extends State<ReportsScreen>
             icon: Icons.savings_outlined,
             color: Colors.green.shade800,
             highlight: true,
+            onTap: () => _openDailyMetricHistory(_DailyMetricKind.cashInHand),
+          ),
+          const SizedBox(height: 8),
+          FilledButton.tonalIcon(
+            onPressed: () => _printDailyReport(),
+            icon: const Icon(Icons.print_outlined),
+            label: Text(s.printReport),
           ),
         ],
       ),
@@ -265,6 +883,7 @@ class _ReportsScreenState extends State<ReportsScreen>
     );
   }
 
+  /// Simplified Vendor Statement: clean compact list; tap any Vendor for Brief History!
   Widget _buildVendorStatementTab(BuildContext context, AppState state) {
     final s = state.strings;
     if (state.vendorSummaries.isEmpty) {
@@ -276,47 +895,27 @@ class _ReportsScreenState extends State<ReportsScreen>
       itemBuilder: (ctx, i) {
         final v = state.vendorSummaries[i];
         return Card(
-          margin: const EdgeInsets.only(bottom: 10),
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  v.vendor.displayNameWithArea,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 16,
-                  ),
-                ),
-                const Divider(),
-                _kv(
-                  s.t('ඉතිරි තොග', 'Remaining Stock'),
-                  [
-                    if (v.remainingStockKg > 0.001)
-                      '${v.remainingStockKg.toStringAsFixed(1)} Kg',
-                    if (v.remainingStockBoxes > 0)
-                      '${v.remainingStockBoxes} ${s.unitBoxes}',
-                  ].isEmpty
-                      ? '0'
-                      : [
-                          if (v.remainingStockKg > 0.001)
-                            '${v.remainingStockKg.toStringAsFixed(1)} Kg',
-                          if (v.remainingStockBoxes > 0)
-                            '${v.remainingStockBoxes} ${s.unitBoxes}',
-                        ].join(' + '),
-                ),
-                _kv(s.grossSales,
-                    '${s.currency} ${_money.format(v.unsettledGrossSales)}'),
-                _kv(s.commission10,
-                    '${s.currency} ${_money.format(v.unsettledCommission)}'),
-                _kv(
-                  s.vendorPayable90,
-                  '${s.currency} ${_money.format(v.unsettledPayable)}',
-                  bold: true,
-                ),
-              ],
+          margin: const EdgeInsets.only(bottom: 8),
+          child: ListTile(
+            leading: CircleAvatar(
+              backgroundColor: Theme.of(context).colorScheme.primaryContainer,
+              child: const Icon(Icons.local_shipping_outlined),
             ),
+            title: Text(
+              v.vendor.displayNameWithArea,
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+            subtitle: Text(
+              '${s.netPayable}: ${s.currency} ${_money.format(v.unsettledPayable)}',
+              style: TextStyle(
+                color: v.unsettledPayable > 0
+                    ? Colors.green.shade700
+                    : Colors.grey,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => _openVendorBriefHistory(v),
           ),
         );
       },
@@ -386,6 +985,135 @@ class _ReportsScreenState extends State<ReportsScreen>
     );
   }
 
+  /// Purchased Stock History tab (All Dates or Selected Date + Print Report)
+  Widget _buildPurchasedHistoryTab(BuildContext context, AppState state) {
+    final s = state.strings;
+    final allPurchased = state.purchasedBatches;
+    final filtered = _purchasedFilterByDate
+        ? allPurchased.where((b) {
+            return b.receivedAt.year == _selectedDate.year &&
+                b.receivedAt.month == _selectedDate.month &&
+                b.receivedAt.day == _selectedDate.day;
+          }).toList()
+        : allPurchased;
+
+    final totalCost = filtered.fold<double>(
+      0.0,
+      (sum, b) => sum + b.purchaseTotalCost,
+    );
+
+    return ListView(
+      padding: const EdgeInsets.all(14),
+      children: [
+        Row(
+          children: [
+            ChoiceChip(
+              label: Text(s.allDates),
+              selected: !_purchasedFilterByDate,
+              onSelected: (_) => setState(() => _purchasedFilterByDate = false),
+            ),
+            const SizedBox(width: 8),
+            ChoiceChip(
+              label: Text(
+                '${s.selectedDateOnly} (${_dateFmt.format(_selectedDate)})',
+              ),
+              selected: _purchasedFilterByDate,
+              onSelected: (_) => setState(() => _purchasedFilterByDate = true),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Card(
+          color: Colors.indigo.withValues(alpha: 0.12),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      s.purchasedHistoryReport,
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    Text('${filtered.length} ${s.vendorBatches}'),
+                  ],
+                ),
+                Text(
+                  '${s.currency} ${_money.format(totalCost)}',
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 18,
+                    color: Colors.indigo.shade700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
+        if (filtered.isEmpty)
+          Padding(
+            padding: const EdgeInsets.all(24),
+            child: Center(child: Text(s.noData)),
+          )
+        else ...[
+          ...filtered.map((b) {
+            final fruitLabel = FruitCatalogItem.resolveForLanguage(
+              b.fruitName,
+              state.settings.language,
+            );
+            final qtyText = b.isBoxes
+                ? '${b.initialCrates} ${s.unitBoxes} (${s.t("ඉතිරි", "Rem")}: ${b.remainingCrates})'
+                : '${b.initialWeightKg.toStringAsFixed(1)} Kg (${s.t("ඉතිරි", "Rem")}: ${b.remainingWeightKg.toStringAsFixed(1)} Kg)';
+            return Card(
+              margin: const EdgeInsets.only(bottom: 8),
+              child: ListTile(
+                leading: CircleAvatar(
+                  backgroundColor: Colors.indigo.withValues(alpha: 0.15),
+                  child: Icon(Icons.shopping_bag_outlined,
+                      color: Colors.indigo.shade700),
+                ),
+                title: Text(
+                  '$fruitLabel • ${b.batchCode}',
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+                subtitle: Text(
+                  '${b.sourceDisplayName} • ${_dateTimeFmt.format(b.receivedAt)}\n$qtyText • @ ${s.currency} ${_money.format(b.purchaseUnitCost)}',
+                ),
+                isThreeLine: true,
+                trailing: Text(
+                  '${s.currency} ${_money.format(b.purchaseTotalCost)}',
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    color: Colors.indigo.shade700,
+                  ),
+                ),
+              ),
+            );
+          }),
+          const SizedBox(height: 8),
+          FilledButton.tonalIcon(
+            onPressed: () {
+              final lines = filtered
+                  .map((b) =>
+                      '${b.batchCode} ${FruitCatalogItem.resolveForLanguage(b.fruitName, state.settings.language)} (${b.sourceDisplayName}) = ${s.currency} ${_money.format(b.purchaseTotalCost)}')
+                  .toList()
+                ..add('${s.total}: ${s.currency} ${_money.format(totalCost)}');
+              _printDailyReport(
+                sectionTitle: s.purchasedHistoryReport,
+                detailLines: lines,
+              );
+            },
+            icon: const Icon(Icons.print_outlined),
+            label: Text(s.printReport),
+          ),
+        ],
+      ],
+    );
+  }
+
   Widget _kv(String label, String val, {bool bold = false}) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 3),
@@ -411,6 +1139,7 @@ class _MetricTile extends StatelessWidget {
   final IconData icon;
   final Color color;
   final bool highlight;
+  final VoidCallback? onTap;
 
   const _MetricTile({
     required this.title,
@@ -418,6 +1147,7 @@ class _MetricTile extends StatelessWidget {
     required this.icon,
     required this.color,
     this.highlight = false,
+    this.onTap,
   });
 
   @override
@@ -426,18 +1156,28 @@ class _MetricTile extends StatelessWidget {
       color: highlight ? color.withValues(alpha: 0.1) : null,
       margin: const EdgeInsets.only(bottom: 10),
       child: ListTile(
+        onTap: onTap,
         leading: CircleAvatar(
           backgroundColor: color.withValues(alpha: 0.15),
           child: Icon(icon, color: color),
         ),
         title: Text(title),
-        trailing: Text(
-          value,
-          style: TextStyle(
-            fontWeight: FontWeight.bold,
-            fontSize: 16,
-            color: color,
-          ),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              value,
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 16,
+                color: color,
+              ),
+            ),
+            if (onTap != null) ...[
+              const SizedBox(width: 4),
+              const Icon(Icons.chevron_right, size: 18),
+            ],
+          ],
         ),
       ),
     );

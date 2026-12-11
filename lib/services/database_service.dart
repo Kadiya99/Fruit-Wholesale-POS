@@ -69,7 +69,7 @@ class DatabaseService {
   DatabaseService._();
   static final DatabaseService instance = DatabaseService._();
 
-  static const int _dbVersion = 5;
+  static const int _dbVersion = 6;
   static const String _dbName = 'fruit_wholesale_pos.db';
 
   Database? _db;
@@ -112,6 +112,10 @@ class DatabaseService {
         vendor_id INTEGER NOT NULL,
         fruit_name TEXT NOT NULL,
         stock_unit TEXT NOT NULL DEFAULT 'kg',
+        stock_source TEXT NOT NULL DEFAULT 'vendor',
+        purchase_unit_cost REAL NOT NULL DEFAULT 0,
+        purchase_total_cost REAL NOT NULL DEFAULT 0,
+        supplier_name TEXT NOT NULL DEFAULT '',
         initial_weight_kg REAL NOT NULL,
         remaining_weight_kg REAL NOT NULL,
         initial_crates INTEGER NOT NULL DEFAULT 0,
@@ -144,9 +148,11 @@ class DatabaseService {
         payment_mode TEXT NOT NULL,
         labor_charge REAL NOT NULL DEFAULT 0,
         transport_charge REAL NOT NULL DEFAULT 0,
+        discount REAL NOT NULL DEFAULT 0,
         total_amount REAL NOT NULL,
         paid_amount REAL NOT NULL,
         balance_amount REAL NOT NULL,
+        settled_credit_amount REAL NOT NULL DEFAULT 0,
         commission_total REAL NOT NULL,
         notes TEXT NOT NULL DEFAULT '',
         created_at TEXT NOT NULL,
@@ -292,6 +298,44 @@ class DatabaseService {
     }
     if (oldVersion < 5) {
       await _createV5Tables(db);
+    }
+    if (oldVersion < 6) {
+      await _addColumnIfMissing(
+        db,
+        'fruit_batches',
+        'stock_source',
+        "TEXT NOT NULL DEFAULT 'vendor'",
+      );
+      await _addColumnIfMissing(
+        db,
+        'fruit_batches',
+        'purchase_unit_cost',
+        'REAL NOT NULL DEFAULT 0',
+      );
+      await _addColumnIfMissing(
+        db,
+        'fruit_batches',
+        'purchase_total_cost',
+        'REAL NOT NULL DEFAULT 0',
+      );
+      await _addColumnIfMissing(
+        db,
+        'fruit_batches',
+        'supplier_name',
+        "TEXT NOT NULL DEFAULT ''",
+      );
+      await _addColumnIfMissing(
+        db,
+        'sales',
+        'discount',
+        'REAL NOT NULL DEFAULT 0',
+      );
+      await _addColumnIfMissing(
+        db,
+        'sales',
+        'settled_credit_amount',
+        'REAL NOT NULL DEFAULT 0',
+      );
     }
   }
 
@@ -460,18 +504,41 @@ class DatabaseService {
 
   // -------------------- BATCHES / STOCK IN --------------------
 
-  Future<String> generateNextBatchCode() async {
+  Future<String> generateNextBatchCode({
+    StockSource source = StockSource.vendor,
+  }) async {
     final db = await database;
     final now = DateTime.now();
     final datePrefix =
         '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}';
-    final prefix = 'LOT-$datePrefix-';
+    final tag = source == StockSource.purchased ? 'PUR' : 'LOT';
+    final prefix = '$tag-$datePrefix-';
     final rows = await db.rawQuery(
       'SELECT COUNT(*) as cnt FROM fruit_batches WHERE batch_code LIKE ?',
       ['$prefix%'],
     );
     final count = (rows.first['cnt'] as num?)?.toInt() ?? 0;
     return '$prefix${(count + 1).toString().padLeft(3, '0')}';
+  }
+
+  Future<List<FruitBatch>> getPurchasedBatches({DateTime? date}) async {
+    final db = await database;
+    String dateFilter = '';
+    final args = <Object?>[];
+    if (date != null) {
+      final start = DateTime(date.year, date.month, date.day);
+      final end = start.add(const Duration(days: 1));
+      dateFilter = 'AND b.received_at >= ? AND b.received_at < ?';
+      args.addAll([start.toIso8601String(), end.toIso8601String()]);
+    }
+    final rows = await db.rawQuery('''
+      SELECT b.*, v.name AS vendor_name, v.area AS vendor_area
+      FROM fruit_batches b
+      INNER JOIN vendors v ON v.id = b.vendor_id
+      WHERE b.stock_source = 'purchased' $dateFilter
+      ORDER BY b.received_at DESC, b.id DESC
+    ''', args);
+    return rows.map(FruitBatch.fromMap).toList();
   }
 
   Future<List<FruitBatch>> getBatches({bool onlyAvailable = false}) async {
@@ -652,9 +719,11 @@ class DatabaseService {
         paymentMode: sale.paymentMode,
         laborCharge: sale.laborCharge,
         transportCharge: sale.transportCharge,
+        discount: sale.discount,
         totalAmount: sale.totalAmount,
         paidAmount: sale.paidAmount,
         balanceAmount: sale.balanceAmount,
+        settledCreditAmount: sale.settledCreditAmount,
         commissionTotal: sale.commissionTotal,
         notes: sale.notes,
         createdAt: sale.createdAt,
@@ -663,10 +732,16 @@ class DatabaseService {
     });
   }
 
-  Future<List<Sale>> getSales({int limit = 100}) async {
+  Future<List<Sale>> getSales({
+    int limit = 100,
+    bool excludeReturned = false,
+  }) async {
     final db = await database;
     final saleRows = await db.query(
       'sales',
+      where: excludeReturned
+          ? 'id NOT IN (SELECT DISTINCT sale_id FROM sale_returns)'
+          : null,
       orderBy: 'created_at DESC, id DESC',
       limit: limit,
     );
@@ -683,6 +758,32 @@ class DatabaseService {
       ''', [saleId]);
       final items = itemRows.map(SaleItem.fromMap).toList();
       sales.add(Sale.fromMap(row, items: items));
+    }
+    return sales;
+  }
+
+  Future<List<Sale>> getSalesForDate(DateTime date) async {
+    final db = await database;
+    final start = DateTime(date.year, date.month, date.day);
+    final end = start.add(const Duration(days: 1));
+    final saleRows = await db.query(
+      'sales',
+      where: 'created_at >= ? AND created_at < ?',
+      whereArgs: [start.toIso8601String(), end.toIso8601String()],
+      orderBy: 'created_at DESC, id DESC',
+    );
+    final sales = <Sale>[];
+    for (final row in saleRows) {
+      final saleId = row['id'] as int;
+      final itemRows = await db.rawQuery('''
+        SELECT si.*, v.name AS vendor_name
+        FROM sale_items si
+        LEFT JOIN vendors v ON v.id = si.vendor_id
+        WHERE si.sale_id = ?
+      ''', [saleId]);
+      sales.add(
+        Sale.fromMap(row, items: itemRows.map(SaleItem.fromMap).toList()),
+      );
     }
     return sales;
   }
@@ -869,6 +970,29 @@ class DatabaseService {
             whereArgs: [sale.customerId],
           );
         }
+        // Also reflect the credit reduction on the original sale record
+        if (sale.id != null) {
+          final saleRows = await txn.query(
+            'sales',
+            columns: ['balance_amount', 'settled_credit_amount'],
+            where: 'id = ?',
+            whereArgs: [sale.id],
+          );
+          if (saleRows.isNotEmpty) {
+            final origBal =
+                (saleRows.first['balance_amount'] as num).toDouble();
+            final settled =
+                (saleRows.first['settled_credit_amount'] as num?)?.toDouble() ??
+                    0.0;
+            final nextSettled = (settled + returnAmount).clamp(0.0, origBal);
+            await txn.update(
+              'sales',
+              {'settled_credit_amount': nextSettled},
+              where: 'id = ?',
+              whereArgs: [sale.id],
+            );
+          }
+        }
       }
 
       return SaleReturn(
@@ -911,6 +1035,47 @@ class DatabaseService {
       LIMIT $limit
     ''', args);
     return rows.map(SaleReturn.fromMap).toList();
+  }
+
+  Future<List<SaleReturn>> getSaleReturnsForDate(DateTime date) async {
+    final db = await database;
+    final start = DateTime(date.year, date.month, date.day);
+    final end = start.add(const Duration(days: 1));
+    final rows = await db.rawQuery('''
+      SELECT sr.*, v.name AS vendor_name
+      FROM sale_returns sr
+      LEFT JOIN vendors v ON v.id = sr.vendor_id
+      WHERE sr.created_at >= ? AND sr.created_at < ?
+      ORDER BY sr.created_at DESC, sr.id DESC
+    ''', [start.toIso8601String(), end.toIso8601String()]);
+    return rows.map(SaleReturn.fromMap).toList();
+  }
+
+  Future<List<LaborPayment>> getLaborPaymentsForDate(DateTime date) async {
+    final db = await database;
+    final start = DateTime(date.year, date.month, date.day);
+    final end = start.add(const Duration(days: 1));
+    final rows = await db.query(
+      'labor_payments',
+      where: 'paid_at >= ? AND paid_at < ?',
+      whereArgs: [start.toIso8601String(), end.toIso8601String()],
+      orderBy: 'paid_at DESC, id DESC',
+    );
+    return rows.map(LaborPayment.fromMap).toList();
+  }
+
+  Future<List<CreditPayment>> getCreditPaymentsForDate(DateTime date) async {
+    final db = await database;
+    final start = DateTime(date.year, date.month, date.day);
+    final end = start.add(const Duration(days: 1));
+    final rows = await db.rawQuery('''
+      SELECT cp.*, c.name AS customer_name
+      FROM credit_payments cp
+      INNER JOIN customers c ON c.id = cp.customer_id
+      WHERE cp.paid_at >= ? AND cp.paid_at < ?
+      ORDER BY cp.paid_at DESC, cp.id DESC
+    ''', [start.toIso8601String(), end.toIso8601String()]);
+    return rows.map(CreditPayment.fromMap).toList();
   }
 
   // -------------------- CREDIT PAYMENTS --------------------
@@ -1002,6 +1167,35 @@ class DatabaseService {
         whereArgs: [customer.id],
       );
 
+      // Automatically apply the credit settlement across this customer's unpaid bills (oldest first)
+      // so Recent Bills immediately reflects updated due balances without double-counting daily cash.
+      double toAllocate = amount;
+      if (toAllocate > 0.001) {
+        final unpaidSales = await txn.rawQuery('''
+          SELECT id, balance_amount, COALESCE(settled_credit_amount, 0) AS settled_credit_amount
+          FROM sales
+          WHERE customer_id = ? AND (balance_amount - COALESCE(settled_credit_amount, 0)) > 0.001
+          ORDER BY created_at ASC, id ASC
+        ''', [customer.id]);
+
+        for (final row in unpaidSales) {
+          if (toAllocate <= 0.001) break;
+          final saleId = row['id'] as int;
+          final bal = (row['balance_amount'] as num).toDouble();
+          final settled = (row['settled_credit_amount'] as num).toDouble();
+          final openDue = (bal - settled).clamp(0.0, bal);
+          final applied = toAllocate < openDue ? toAllocate : openDue;
+          final newSettled = double.parse((settled + applied).toStringAsFixed(2));
+          await txn.update(
+            'sales',
+            {'settled_credit_amount': newSettled},
+            where: 'id = ?',
+            whereArgs: [saleId],
+          );
+          toAllocate -= applied;
+        }
+      }
+
       return CreditPayment(
         id: id,
         receiptNo: payment.receiptNo,
@@ -1040,21 +1234,27 @@ class DatabaseService {
     for (final vendor in vendors) {
       final itemRows = await db.rawQuery('''
         SELECT
-          COALESCE(SUM(line_total), 0) AS gross_sales,
-          COALESCE(SUM(commission_amount), 0) AS commission_amount,
-          COALESCE(SUM(vendor_amount), 0) AS vendor_amount,
+          COALESCE(SUM(si.line_total), 0) AS gross_sales,
+          COALESCE(SUM(si.commission_amount), 0) AS commission_amount,
+          COALESCE(SUM(si.vendor_amount), 0) AS vendor_amount,
           COUNT(*) AS item_count
-        FROM sale_items
-        WHERE vendor_id = ? AND settlement_id IS NULL
+        FROM sale_items si
+        INNER JOIN fruit_batches fb ON fb.id = si.batch_id
+        WHERE si.vendor_id = ?
+          AND si.settlement_id IS NULL
+          AND COALESCE(fb.stock_source, 'vendor') != 'purchased'
       ''', [vendor.id]);
 
       final retRows = await db.rawQuery('''
         SELECT
-          COALESCE(SUM(return_amount), 0) AS return_amount,
-          COALESCE(SUM(commission_reversed), 0) AS commission_reversed,
-          COALESCE(SUM(vendor_deducted), 0) AS vendor_deducted
-        FROM sale_returns
-        WHERE vendor_id = ? AND settlement_id IS NULL
+          COALESCE(SUM(sr.return_amount), 0) AS return_amount,
+          COALESCE(SUM(sr.commission_reversed), 0) AS commission_reversed,
+          COALESCE(SUM(sr.vendor_deducted), 0) AS vendor_deducted
+        FROM sale_returns sr
+        INNER JOIN fruit_batches fb ON fb.id = sr.batch_id
+        WHERE sr.vendor_id = ?
+          AND sr.settlement_id IS NULL
+          AND COALESCE(fb.stock_source, 'vendor') != 'purchased'
       ''', [vendor.id]);
 
       final stockRows = await db.rawQuery('''
@@ -1062,7 +1262,7 @@ class DatabaseService {
           COALESCE(SUM(CASE WHEN stock_unit != 'boxes' THEN remaining_weight_kg ELSE 0 END), 0) AS rem_kg,
           COALESCE(SUM(CASE WHEN stock_unit = 'boxes' THEN remaining_crates ELSE 0 END), 0) AS rem_boxes
         FROM fruit_batches
-        WHERE vendor_id = ? AND is_closed = 0
+        WHERE vendor_id = ? AND is_closed = 0 AND COALESCE(stock_source, 'vendor') != 'purchased'
       ''', [vendor.id]);
 
       final row = itemRows.first;
@@ -1116,8 +1316,12 @@ class DatabaseService {
       final rows = await txn.rawQuery('''
         SELECT si.*, v.name AS vendor_name
         FROM sale_items si
+        INNER JOIN fruit_batches fb ON fb.id = si.batch_id
         LEFT JOIN vendors v ON v.id = si.vendor_id
-        WHERE si.vendor_id = ? AND si.settlement_id IS NULL $batchClause
+        WHERE si.vendor_id = ?
+          AND si.settlement_id IS NULL
+          AND COALESCE(fb.stock_source, 'vendor') != 'purchased'
+          $batchClause
         ORDER BY si.id ASC
       ''', args);
 
@@ -1128,8 +1332,12 @@ class DatabaseService {
       final retRows = await txn.rawQuery('''
         SELECT sr.*, v.name AS vendor_name
         FROM sale_returns sr
+        INNER JOIN fruit_batches fb ON fb.id = sr.batch_id
         LEFT JOIN vendors v ON v.id = sr.vendor_id
-        WHERE sr.vendor_id = ? AND sr.settlement_id IS NULL $batchClause
+        WHERE sr.vendor_id = ?
+          AND sr.settlement_id IS NULL
+          AND COALESCE(fb.stock_source, 'vendor') != 'purchased'
+          $batchClause
         ORDER BY sr.id ASC
       ''', args);
 
@@ -1322,6 +1530,22 @@ class DatabaseService {
     );
   }
 
+  Future<List<SaleItem>> getUnsettledSaleItemsForVendor(int vendorId) async {
+    final db = await database;
+    final rows = await db.rawQuery('''
+      SELECT si.*, v.name AS vendor_name
+      FROM sale_items si
+      INNER JOIN fruit_batches fb ON fb.id = si.batch_id
+      LEFT JOIN vendors v ON v.id = si.vendor_id
+      WHERE si.vendor_id = ?
+        AND si.settlement_id IS NULL
+        AND COALESCE(fb.stock_source, 'vendor') != 'purchased'
+      ORDER BY si.id DESC
+      LIMIT 30
+    ''', [vendorId]);
+    return rows.map(SaleItem.fromMap).toList();
+  }
+
   Future<List<Map<String, dynamic>>> getCommissionBreakdownForDate(
       DateTime date) async {
     final db = await database;
@@ -1338,8 +1562,10 @@ class DatabaseService {
         SUM(si.vendor_amount) AS vendor_amount
       FROM sale_items si
       INNER JOIN sales s ON s.id = si.sale_id
+      INNER JOIN fruit_batches fb ON fb.id = si.batch_id
       INNER JOIN vendors v ON v.id = si.vendor_id
       WHERE s.created_at >= ? AND s.created_at < ?
+        AND COALESCE(fb.stock_source, 'vendor') != 'purchased'
       GROUP BY si.batch_id, si.batch_code, si.fruit_name, v.name
       ORDER BY gross_sales DESC
     ''', [start.toIso8601String(), end.toIso8601String()]);

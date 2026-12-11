@@ -28,6 +28,8 @@ class _VendorsScreenState extends State<VendorsScreen>
 
   String _vendorSearch = '';
   String _stockSearch = '';
+  StockSource? _stockSourceFilter; // null = All, vendor, or purchased
+  final Set<int> _expandedVendorIds = {};
 
   @override
   void initState() {
@@ -110,9 +112,92 @@ class _VendorsScreenState extends State<VendorsScreen>
     }
   }
 
+  /// Shows a clean selector dialog: "Vendor Stock" vs "Purchased Stock" before opening Stock In.
+  Future<void> _chooseStockTypeAndOpenStockIn({
+    Vendor? preselectedVendor,
+  }) async {
+    final state = context.read<AppState>();
+    final s = state.strings;
+    if (state.vendors.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(s.t('පළමුව වෙන්ඩර් කෙනෙකු ලියාපදිංචි කරන්න',
+              'Please add a vendor first')),
+        ),
+      );
+      return;
+    }
+
+    final chosen = await showDialog<StockSource>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(s.selectStockType),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Card(
+              margin: const EdgeInsets.only(bottom: 10),
+              child: ListTile(
+                leading: CircleAvatar(
+                  backgroundColor: Colors.green.withValues(alpha: 0.15),
+                  child: Icon(Icons.local_shipping_outlined,
+                      color: Colors.green.shade800),
+                ),
+                title: Text(
+                  s.vendorStock,
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+                subtitle: Text(
+                  s.t('10% කොමිස් ක්‍රමයට ලැබෙන වෙන්ඩර් තොග',
+                      'Consignment stock on vendor commission'),
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.pop(ctx, StockSource.vendor),
+              ),
+            ),
+            Card(
+              margin: EdgeInsets.zero,
+              child: ListTile(
+                leading: CircleAvatar(
+                  backgroundColor: Colors.indigo.withValues(alpha: 0.15),
+                  child: Icon(Icons.shopping_bag_outlined,
+                      color: Colors.indigo.shade700),
+                ),
+                title: Text(
+                  s.purchasedStock,
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+                subtitle: Text(
+                  s.t('වෙළඳසැල මගින් මුදල් ගෙවා මිලදී ගත් තොග',
+                      'Direct shop-purchased stock (cost tracked)'),
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.pop(ctx, StockSource.purchased),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(s.cancel),
+          ),
+        ],
+      ),
+    );
+
+    if (chosen == null || !mounted) return;
+    await _showStockInDialog(
+      preselectedVendor: preselectedVendor,
+      initialSource: chosen,
+    );
+  }
+
   Future<void> _showStockInDialog({
     Vendor? preselectedVendor,
     FruitBatch? existingBatch,
+    StockSource initialSource = StockSource.vendor,
   }) async {
     final state = context.read<AppState>();
     final s = state.strings;
@@ -127,8 +212,11 @@ class _VendorsScreenState extends State<VendorsScreen>
     }
 
     final isEdit = existingBatch != null;
-    final batchCode =
-        isEdit ? existingBatch.batchCode : await state.getNextBatchCode();
+    StockSource selectedSource =
+        isEdit ? existingBatch.stockSource : initialSource;
+    final batchCode = isEdit
+        ? existingBatch.batchCode
+        : await state.getNextBatchCode(source: selectedSource);
     if (!mounted) return;
 
     Vendor selectedVendor;
@@ -150,180 +238,283 @@ class _VendorsScreenState extends State<VendorsScreen>
               : existingBatch.remainingWeightKg.toStringAsFixed(1))
           : '',
     );
+    final purchaseUnitCostCtrl = TextEditingController(
+      text: (isEdit && existingBatch.purchaseUnitCost > 0)
+          ? existingBatch.purchaseUnitCost.toStringAsFixed(2)
+          : '',
+    );
+    final supplierCtrl = TextEditingController(
+      text: isEdit ? existingBatch.supplierName : '',
+    );
     final notesCtrl =
         TextEditingController(text: isEdit ? existingBatch.notes : '');
 
     await showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) => AlertDialog(
-          title: Text(isEdit ? s.editStock : s.addBatch),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                DropdownButtonFormField<int>(
-                  isExpanded: true,
-                  initialValue: selectedVendor.id,
-                  decoration: InputDecoration(labelText: s.rcVendor),
-                  items: state.vendors
-                      .map((v) => DropdownMenuItem(
-                            value: v.id,
-                            child: Text(
-                              v.displayNameWithArea,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ))
-                      .toList(),
-                  onChanged: (id) {
-                    if (id == null) return;
-                    setModalState(() {
-                      selectedVendor =
-                          state.vendors.firstWhere((v) => v.id == id);
-                    });
-                  },
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: batchCtrl,
-                  decoration: InputDecoration(labelText: s.batchCode),
-                ),
-                const SizedBox(height: 10),
-                Autocomplete<String>(
-                  initialValue: TextEditingValue(text: fruitCtrl.text),
-                  optionsBuilder: (val) {
-                    final options = state.fruits.isNotEmpty
-                        ? state.fruits.map((f) => f.name).toList()
-                        : FruitBatch.commonFruitSuggestions;
-                    if (val.text.isEmpty) {
-                      return options;
-                    }
-                    return options.where((f) =>
-                        f.toLowerCase().contains(val.text.toLowerCase()));
-                  },
-                  onSelected: (selection) {
-                    fruitCtrl.text = selection;
-                  },
-                  fieldViewBuilder: (ctx, ctrl, focus, onSubmit) {
-                    return TextField(
-                      controller: ctrl,
-                      focusNode: focus,
-                      onChanged: (v) => fruitCtrl.text = v,
-                      decoration: InputDecoration(
-                        labelText: s.fruitType,
-                        hintText: 'උදා: අඹ (කර්තකොලොම්බන්)',
-                      ),
-                    );
-                  },
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  s.stockUnitLabel,
-                  style: Theme.of(context).textTheme.labelMedium,
-                ),
-                const SizedBox(height: 6),
-                SegmentedButton<StockUnit>(
-                  segments: [
-                    ButtonSegment(
-                      value: StockUnit.kg,
-                      label: Text(s.unitKg),
-                      icon: const Icon(Icons.scale_outlined, size: 18),
+        builder: (ctx, setModalState) {
+          final liveQty = double.tryParse(qtyCtrl.text.trim()) ?? 0.0;
+          final liveUnitCost =
+              double.tryParse(purchaseUnitCostCtrl.text.trim()) ?? 0.0;
+          final livePurchaseTotal = liveQty * liveUnitCost;
+
+          return AlertDialog(
+            title: Text(
+              isEdit
+                  ? s.editStock
+                  : (selectedSource == StockSource.purchased
+                      ? s.purchasedStock
+                      : s.vendorStock),
+            ),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (!isEdit) ...[
+                    SegmentedButton<StockSource>(
+                      segments: [
+                        ButtonSegment(
+                          value: StockSource.vendor,
+                          label: Text(s.vendorStock),
+                          icon: const Icon(Icons.local_shipping_outlined,
+                              size: 16),
+                        ),
+                        ButtonSegment(
+                          value: StockSource.purchased,
+                          label: Text(s.purchasedStock),
+                          icon: const Icon(Icons.shopping_bag_outlined,
+                              size: 16),
+                        ),
+                      ],
+                      selected: {selectedSource},
+                      onSelectionChanged: (sel) async {
+                        final nextSource = sel.first;
+                        final nextCode =
+                            await state.getNextBatchCode(source: nextSource);
+                        if (ctx.mounted) {
+                          setModalState(() {
+                            selectedSource = nextSource;
+                            batchCtrl.text = nextCode;
+                          });
+                        }
+                      },
                     ),
-                    ButtonSegment(
-                      value: StockUnit.boxes,
-                      label: Text(s.unitBoxes),
-                      icon: const Icon(Icons.inventory_2_outlined, size: 18),
+                    const SizedBox(height: 12),
+                  ],
+                  DropdownButtonFormField<int>(
+                    isExpanded: true,
+                    initialValue: selectedVendor.id,
+                    decoration: InputDecoration(labelText: s.rcVendor),
+                    items: state.vendors
+                        .map((v) => DropdownMenuItem(
+                              value: v.id,
+                              child: Text(
+                                v.displayNameWithArea,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ))
+                        .toList(),
+                    onChanged: (id) {
+                      if (id == null) return;
+                      setModalState(() {
+                        selectedVendor =
+                            state.vendors.firstWhere((v) => v.id == id);
+                      });
+                    },
+                  ),
+                  if (selectedSource == StockSource.purchased) ...[
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: supplierCtrl,
+                      decoration: InputDecoration(
+                        labelText: s.supplierNameOpt,
+                        hintText: selectedVendor.displayNameWithArea,
+                      ),
                     ),
                   ],
-                  selected: {selectedUnit},
-                  onSelectionChanged: (sel) {
-                    setModalState(() => selectedUnit = sel.first);
-                  },
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: qtyCtrl,
-                  keyboardType: selectedUnit == StockUnit.boxes
-                      ? TextInputType.number
-                      : const TextInputType.numberWithOptions(decimal: true),
-                  decoration: InputDecoration(
-                    labelText: selectedUnit == StockUnit.boxes
-                        ? s.boxesQtyLabel
-                        : '${s.quantityLabel} (Kg)',
-                    border: const OutlineInputBorder(),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: batchCtrl,
+                    decoration: InputDecoration(labelText: s.batchCode),
                   ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: notesCtrl,
-                  decoration: InputDecoration(labelText: s.notes),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: Text(s.cancel),
-            ),
-            FilledButton(
-              onPressed: () async {
-                final qty = double.tryParse(qtyCtrl.text.trim()) ?? 0;
-                if (fruitCtrl.text.trim().isEmpty || qty <= 0) return;
-
-                try {
-                  if (isEdit) {
-                    final isBoxes = selectedUnit == StockUnit.boxes;
-                    final intQty = qty.round();
-                    final updatedInitialKg = isBoxes
-                        ? 0.0
-                        : (qty > existingBatch.initialWeightKg
-                            ? qty
-                            : existingBatch.initialWeightKg);
-                    final updatedInitialBoxes = isBoxes
-                        ? (intQty > existingBatch.initialCrates
-                            ? intQty
-                            : existingBatch.initialCrates)
-                        : 0;
-                    await state.updateBatch(existingBatch.copyWith(
-                      batchCode: batchCtrl.text.trim(),
-                      vendorId: selectedVendor.id!,
-                      fruitName: fruitCtrl.text.trim(),
-                      stockUnit: selectedUnit,
-                      initialWeightKg: updatedInitialKg,
-                      remainingWeightKg: isBoxes ? 0.0 : qty,
-                      initialCrates: updatedInitialBoxes,
-                      remainingCrates: isBoxes ? intQty : 0,
-                      notes: notesCtrl.text.trim(),
-                      isClosed: false,
-                    ));
-                  } else {
-                    await state.addBatch(
-                      batchCode: batchCtrl.text,
-                      vendorId: selectedVendor.id!,
-                      fruitName: fruitCtrl.text,
-                      stockUnit: selectedUnit,
-                      quantity: qty,
-                      notes: notesCtrl.text,
-                    );
-                  }
-                  if (ctx.mounted) Navigator.pop(ctx);
-                } catch (e) {
-                  if (ctx.mounted) {
-                    ScaffoldMessenger.of(ctx).showSnackBar(
-                      SnackBar(
-                        content: Text('$e'),
-                        backgroundColor: Colors.red.shade700,
+                  const SizedBox(height: 10),
+                  Autocomplete<String>(
+                    initialValue: TextEditingValue(text: fruitCtrl.text),
+                    optionsBuilder: (val) {
+                      final options = state.fruits.isNotEmpty
+                          ? state.fruits.map((f) => f.name).toList()
+                          : FruitBatch.commonFruitSuggestions;
+                      if (val.text.isEmpty) {
+                        return options;
+                      }
+                      return options.where((f) =>
+                          f.toLowerCase().contains(val.text.toLowerCase()));
+                    },
+                    onSelected: (selection) {
+                      fruitCtrl.text = selection;
+                    },
+                    fieldViewBuilder: (ctx, ctrl, focus, onSubmit) {
+                      return TextField(
+                        controller: ctrl,
+                        focusNode: focus,
+                        onChanged: (v) => fruitCtrl.text = v,
+                        decoration: InputDecoration(
+                          labelText: s.fruitType,
+                          hintText: 'උදා: අඹ (කර්තකොලොම්බන්)',
+                        ),
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    s.stockUnitLabel,
+                    style: Theme.of(context).textTheme.labelMedium,
+                  ),
+                  const SizedBox(height: 6),
+                  SegmentedButton<StockUnit>(
+                    segments: [
+                      ButtonSegment(
+                        value: StockUnit.kg,
+                        label: Text(s.unitKg),
+                        icon: const Icon(Icons.scale_outlined, size: 18),
                       ),
-                    );
-                  }
-                }
-              },
-              child: Text(s.save),
+                      ButtonSegment(
+                        value: StockUnit.boxes,
+                        label: Text(s.unitBoxes),
+                        icon: const Icon(Icons.inventory_2_outlined, size: 18),
+                      ),
+                    ],
+                    selected: {selectedUnit},
+                    onSelectionChanged: (sel) {
+                      setModalState(() => selectedUnit = sel.first);
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: qtyCtrl,
+                    keyboardType: selectedUnit == StockUnit.boxes
+                        ? TextInputType.number
+                        : const TextInputType.numberWithOptions(decimal: true),
+                    decoration: InputDecoration(
+                      labelText: selectedUnit == StockUnit.boxes
+                          ? s.boxesQtyLabel
+                          : '${s.quantityLabel} (Kg)',
+                      border: const OutlineInputBorder(),
+                    ),
+                    onChanged: (_) => setModalState(() {}),
+                  ),
+                  if (selectedSource == StockSource.purchased) ...[
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: purchaseUnitCostCtrl,
+                      keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true),
+                      decoration: InputDecoration(
+                        labelText: s.purchaseUnitPrice,
+                        prefixText: '${s.currency} ',
+                        border: const OutlineInputBorder(),
+                      ),
+                      onChanged: (_) => setModalState(() {}),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      '${s.purchaseTotalCost}: ${s.currency} ${_money.format(livePurchaseTotal)}',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color: Colors.indigo.shade700,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: notesCtrl,
+                    decoration: InputDecoration(labelText: s.notes),
+                  ),
+                ],
+              ),
             ),
-          ],
-        ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: Text(s.cancel),
+              ),
+              FilledButton(
+                onPressed: () async {
+                  final qty = double.tryParse(qtyCtrl.text.trim()) ?? 0;
+                  if (fruitCtrl.text.trim().isEmpty || qty <= 0) return;
+                  final unitCost =
+                      double.tryParse(purchaseUnitCostCtrl.text.trim()) ?? 0.0;
+                  final totalCost =
+                      double.parse((qty * unitCost).toStringAsFixed(2));
+
+                  try {
+                    if (isEdit) {
+                      final isBoxes = selectedUnit == StockUnit.boxes;
+                      final intQty = qty.round();
+                      final updatedInitialKg = isBoxes
+                          ? 0.0
+                          : (qty > existingBatch.initialWeightKg
+                              ? qty
+                              : existingBatch.initialWeightKg);
+                      final updatedInitialBoxes = isBoxes
+                          ? (intQty > existingBatch.initialCrates
+                              ? intQty
+                              : existingBatch.initialCrates)
+                          : 0;
+                      await state.updateBatch(existingBatch.copyWith(
+                        batchCode: batchCtrl.text.trim(),
+                        vendorId: selectedVendor.id!,
+                        fruitName: fruitCtrl.text.trim(),
+                        stockUnit: selectedUnit,
+                        stockSource: selectedSource,
+                        purchaseUnitCost: selectedSource == StockSource.purchased
+                            ? unitCost
+                            : 0.0,
+                        purchaseTotalCost: selectedSource == StockSource.purchased
+                            ? totalCost
+                            : 0.0,
+                        supplierName: selectedSource == StockSource.purchased
+                            ? supplierCtrl.text.trim()
+                            : '',
+                        initialWeightKg: updatedInitialKg,
+                        remainingWeightKg: isBoxes ? 0.0 : qty,
+                        initialCrates: updatedInitialBoxes,
+                        remainingCrates: isBoxes ? intQty : 0,
+                        notes: notesCtrl.text.trim(),
+                        isClosed: false,
+                      ));
+                    } else {
+                      await state.addBatch(
+                        batchCode: batchCtrl.text,
+                        vendorId: selectedVendor.id!,
+                        fruitName: fruitCtrl.text,
+                        stockUnit: selectedUnit,
+                        stockSource: selectedSource,
+                        purchaseUnitCost: unitCost,
+                        purchaseTotalCost: totalCost,
+                        supplierName: supplierCtrl.text.trim(),
+                        quantity: qty,
+                        notes: notesCtrl.text,
+                      );
+                    }
+                    if (ctx.mounted) Navigator.pop(ctx);
+                  } catch (e) {
+                    if (ctx.mounted) {
+                      ScaffoldMessenger.of(ctx).showSnackBar(
+                        SnackBar(
+                          content: Text('$e'),
+                          backgroundColor: Colors.red.shade700,
+                        ),
+                      );
+                    }
+                  }
+                },
+                child: Text(s.save),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -485,12 +676,16 @@ class _VendorsScreenState extends State<VendorsScreen>
     }).toList();
 
     final filteredBatches = state.availableBatches.where((b) {
+      if (_stockSourceFilter != null && b.stockSource != _stockSourceFilter) {
+        return false;
+      }
       if (_stockSearch.trim().isEmpty) return true;
       final q = _stockSearch.trim().toLowerCase();
       return b.fruitName.toLowerCase().contains(q) ||
           b.batchCode.toLowerCase().contains(q) ||
           b.vendorName.toLowerCase().contains(q) ||
-          b.vendorArea.toLowerCase().contains(q);
+          b.vendorArea.toLowerCase().contains(q) ||
+          b.supplierName.toLowerCase().contains(q);
     }).toList();
 
     return Scaffold(
@@ -533,7 +728,7 @@ class _VendorsScreenState extends State<VendorsScreen>
           IconButton(
             tooltip: s.addBatch,
             icon: const Icon(Icons.add_box_outlined),
-            onPressed: () => _showStockInDialog(),
+            onPressed: () => _chooseStockTypeAndOpenStockIn(),
           ),
           IconButton(
             tooltip: s.addVendor,
@@ -569,104 +764,129 @@ class _VendorsScreenState extends State<VendorsScreen>
                         itemBuilder: (ctx, i) {
                           final sum = filteredVendors[i];
                           final v = sum.vendor;
+                          final isExpanded =
+                              v.id != null && _expandedVendorIds.contains(v.id);
                           return Card(
-                            margin: const EdgeInsets.only(bottom: 10),
-                            child: Padding(
-                              padding: const EdgeInsets.all(14),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
+                            margin: const EdgeInsets.only(bottom: 8),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                ListTile(
+                                  title: Text(
+                                    v.displayNameWithArea,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleMedium
+                                        ?.copyWith(fontWeight: FontWeight.bold),
+                                  ),
+                                  trailing: Icon(
+                                    isExpanded
+                                        ? Icons.expand_less
+                                        : Icons.expand_more,
+                                  ),
+                                  onTap: () {
+                                    if (v.id == null) return;
+                                    setState(() {
+                                      if (isExpanded) {
+                                        _expandedVendorIds.remove(v.id);
+                                      } else {
+                                        _expandedVendorIds.add(v.id!);
+                                      }
+                                    });
+                                  },
+                                ),
+                                if (isExpanded)
+                                  Padding(
+                                    padding: const EdgeInsets.fromLTRB(
+                                        14, 0, 14, 14),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        const Divider(height: 8),
+                                        Row(
                                           children: [
-                                            Text(
-                                              v.displayNameWithArea,
-                                              style: Theme.of(context)
-                                                  .textTheme
-                                                  .titleMedium
-                                                  ?.copyWith(
-                                                      fontWeight:
-                                                          FontWeight.bold),
-                                            ),
-                                            if (v.phone.trim().isNotEmpty)
-                                              Text(
-                                                v.phone,
+                                            Expanded(
+                                              child: Text(
+                                                v.phone.trim().isNotEmpty
+                                                    ? '${s.phone}: ${v.phone}'
+                                                    : s.t('දුරකථන අංකය නොමැත',
+                                                        'No phone number'),
                                                 style: Theme.of(context)
                                                     .textTheme
                                                     .bodySmall,
                                               ),
+                                            ),
+                                            IconButton(
+                                              tooltip: s.editVendor,
+                                              icon: const Icon(
+                                                  Icons.edit_outlined),
+                                              onPressed: () =>
+                                                  _showVendorDialog(existing: v),
+                                            ),
                                           ],
                                         ),
-                                      ),
-                                      IconButton(
-                                        icon: const Icon(Icons.edit_outlined),
-                                        onPressed: () =>
-                                            _showVendorDialog(existing: v),
-                                      ),
-                                    ],
-                                  ),
-                                  const Divider(),
-                                  Row(
-                                    mainAxisAlignment:
-                                        MainAxisAlignment.spaceBetween,
-                                    children: [
-                                      Text(
-                                        '${s.t("ඉතිරි තොග", "Stock")}: ${_formatVendorRemainingStock(sum, s)}',
-                                      ),
-                                      Text(
-                                        '${s.netPayable}: ${s.currency} ${_money.format(sum.unsettledPayable)}',
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.bold,
-                                          color: sum.unsettledPayable > 0
-                                              ? Colors.green.shade700
-                                              : Colors.grey,
+                                        Row(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.spaceBetween,
+                                          children: [
+                                            Text(
+                                              '${s.t("ඉතිරි තොග", "Stock")}: ${_formatVendorRemainingStock(sum, s)}',
+                                            ),
+                                            Text(
+                                              '${s.netPayable}: ${s.currency} ${_money.format(sum.unsettledPayable)}',
+                                              style: TextStyle(
+                                                fontWeight: FontWeight.bold,
+                                                color: sum.unsettledPayable > 0
+                                                    ? Colors.green.shade700
+                                                    : Colors.grey,
+                                              ),
+                                            ),
+                                          ],
                                         ),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 10),
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        child: OutlinedButton.icon(
-                                          onPressed: () => _showStockInDialog(
-                                              preselectedVendor: v),
-                                          icon: const Icon(
-                                              Icons.add_circle_outline),
-                                          label: Text(s.stockIn),
+                                        const SizedBox(height: 10),
+                                        Row(
+                                          children: [
+                                            Expanded(
+                                              child: OutlinedButton.icon(
+                                                onPressed: () =>
+                                                    _chooseStockTypeAndOpenStockIn(
+                                                  preselectedVendor: v,
+                                                ),
+                                                icon: const Icon(
+                                                    Icons.add_circle_outline),
+                                                label: Text(s.stockIn),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 10),
+                                            Expanded(
+                                              child: FilledButton.icon(
+                                                onPressed: state.isFreeTier
+                                                    ? () =>
+                                                        showFullAccessRequiredDialog(
+                                                          context,
+                                                          featureName: s
+                                                              .vendorSettlement,
+                                                        )
+                                                    : (sum.unsettledItemCount > 0
+                                                        ? () =>
+                                                            _showSettleVendorDialog(
+                                                                sum)
+                                                        : null),
+                                                icon: Icon(
+                                                  state.isFreeTier
+                                                      ? Icons.lock_outline
+                                                      : Icons.payments_outlined,
+                                                ),
+                                                label: Text(s.vendorSettlement),
+                                              ),
+                                            ),
+                                          ],
                                         ),
-                                      ),
-                                      const SizedBox(width: 10),
-                                      Expanded(
-                                        child: FilledButton.icon(
-                                          onPressed: state.isFreeTier
-                                              ? () =>
-                                                  showFullAccessRequiredDialog(
-                                                    context,
-                                                    featureName:
-                                                        s.vendorSettlement,
-                                                  )
-                                              : (sum.unsettledItemCount > 0
-                                                  ? () =>
-                                                      _showSettleVendorDialog(
-                                                          sum)
-                                                  : null),
-                                          icon: Icon(
-                                            state.isFreeTier
-                                                ? Icons.lock_outline
-                                                : Icons.payments_outlined,
-                                          ),
-                                          label: Text(s.vendorSettlement),
-                                        ),
-                                      ),
-                                    ],
+                                      ],
+                                    ),
                                   ),
-                                ],
-                              ),
+                              ],
                             ),
                           );
                         },
@@ -675,7 +895,7 @@ class _VendorsScreenState extends State<VendorsScreen>
             ],
           ),
 
-          // Tab 2: Active Vendor Stock (Boxes / KG, Edit Stock, Auto-removes sold-out batches)
+          // Tab 2: Active Stocks (Vendor Stock & Purchased Stock filter + Edit Stock)
           Column(
             children: [
               Padding(
@@ -688,6 +908,34 @@ class _VendorsScreenState extends State<VendorsScreen>
                     isDense: true,
                   ),
                   onChanged: (v) => setState(() => _stockSearch = v),
+                ),
+              ),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                child: Row(
+                  children: [
+                    ChoiceChip(
+                      label: Text(s.logFilterAll),
+                      selected: _stockSourceFilter == null,
+                      onSelected: (_) =>
+                          setState(() => _stockSourceFilter = null),
+                    ),
+                    const SizedBox(width: 8),
+                    ChoiceChip(
+                      label: Text(s.vendorStock),
+                      selected: _stockSourceFilter == StockSource.vendor,
+                      onSelected: (_) => setState(
+                          () => _stockSourceFilter = StockSource.vendor),
+                    ),
+                    const SizedBox(width: 8),
+                    ChoiceChip(
+                      label: Text(s.purchasedStock),
+                      selected: _stockSourceFilter == StockSource.purchased,
+                      onSelected: (_) => setState(
+                          () => _stockSourceFilter = StockSource.purchased),
+                    ),
+                  ],
                 ),
               ),
               Expanded(
@@ -709,16 +957,58 @@ class _VendorsScreenState extends State<VendorsScreen>
                           return Card(
                             margin: const EdgeInsets.only(bottom: 10),
                             child: ListTile(
-                              title: Text(
-                                '${b.fruitName} — ${b.batchCode}',
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.bold),
+                              title: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      '${b.fruitName} — ${b.batchCode}',
+                                      style: const TextStyle(
+                                          fontWeight: FontWeight.bold),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 7,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: (b.isPurchased
+                                              ? Colors.indigo
+                                              : Colors.green)
+                                          .withValues(alpha: 0.14),
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: Text(
+                                      b.isPurchased
+                                          ? s.purchasedStock
+                                          : s.vendorStock,
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.bold,
+                                        color: b.isPurchased
+                                            ? Colors.indigo.shade700
+                                            : Colors.green.shade800,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                               subtitle: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                      '${b.vendorDisplayName} • ${_dateFmt.format(b.receivedAt)}'),
+                                    '${b.sourceDisplayName} • ${_dateFmt.format(b.receivedAt)}',
+                                  ),
+                                  if (b.isPurchased && b.purchaseTotalCost > 0)
+                                    Text(
+                                      '${s.purchaseTotalCost}: ${s.currency} ${_money.format(b.purchaseTotalCost)}',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: Colors.indigo.shade700,
+                                      ),
+                                    ),
                                   const SizedBox(height: 6),
                                   LinearProgressIndicator(value: ratio),
                                   const SizedBox(height: 4),
@@ -828,7 +1118,7 @@ class _VendorsScreenState extends State<VendorsScreen>
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _showStockInDialog(),
+        onPressed: () => _chooseStockTypeAndOpenStockIn(),
         icon: const Icon(Icons.add),
         label: Text(s.stockIn),
       ),

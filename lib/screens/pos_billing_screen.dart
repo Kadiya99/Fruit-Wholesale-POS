@@ -21,7 +21,7 @@ class PosBillingScreen extends StatefulWidget {
 
 class _PosBillingScreenState extends State<PosBillingScreen> {
   static final _money = NumberFormat('#,##0.00');
-  static final _timeFmt = DateFormat('HH:mm');
+  static final _dateTimeFmt = DateFormat('yyyy-MM-dd HH:mm');
 
   FruitBatch? _selectedBatch;
   Customer? _selectedCustomer;
@@ -35,6 +35,7 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
   final _priceCtrl = TextEditingController();
   final _laborCtrl = TextEditingController();
   final _transportCtrl = TextEditingController();
+  final _discountCtrl = TextEditingController();
   final _paidCtrl = TextEditingController();
   final _notesCtrl = TextEditingController();
 
@@ -48,6 +49,7 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
     _priceCtrl.dispose();
     _laborCtrl.dispose();
     _transportCtrl.dispose();
+    _discountCtrl.dispose();
     _paidCtrl.dispose();
     _notesCtrl.dispose();
     super.dispose();
@@ -71,8 +73,15 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
               .clamp(0.0, double.infinity)
           : 0.0;
 
+  double get _discount {
+    final gross = _cartItemsSubtotal + _laborCharge + _transportCharge;
+    return (double.tryParse(_discountCtrl.text.trim()) ?? 0.0)
+        .clamp(0.0, gross);
+  }
+
   double get _grandTotal =>
-      _cartItemsSubtotal + _laborCharge + _transportCharge;
+      (_cartItemsSubtotal + _laborCharge + _transportCharge - _discount)
+          .clamp(0.0, double.infinity);
 
   double _alreadyInCartWeight(int batchId) {
     return _cart
@@ -209,99 +218,90 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
     return (false, matches.isNotEmpty ? matches.first : null);
   }
 
-  /// Opens the Quick Payments Bubble menu (Labor Payment + Extra Credit Paid)
-  Future<void> _openQuickPaymentsBubbleSheet() async {
+  Future<void> _openLaborHistorySheet() async {
     final state = context.read<AppState>();
     final s = state.strings;
+    final payments = state.recentLaborPayments;
 
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+      builder: (ctx) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.65,
+        maxChildSize: 0.9,
+        builder: (ctx, scrollCtrl) => Column(
           children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  s.quickPayments,
-                  style: Theme.of(context)
-                      .textTheme
-                      .titleLarge
-                      ?.copyWith(fontWeight: FontWeight.bold),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.close),
-                  onPressed: () => Navigator.pop(ctx),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  child: FilledButton.icon(
-                    onPressed: () {
-                      Navigator.pop(ctx);
-                      _openLaborPaymentDialog();
-                    },
-                    icon: const Icon(Icons.engineering_outlined),
-                    label: Text(s.laborPayment),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    '${s.laborHistory} (${payments.length})',
+                    style: Theme.of(context)
+                        .textTheme
+                        .titleMedium
+                        ?.copyWith(fontWeight: FontWeight.bold),
                   ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: FilledButton.tonalIcon(
-                    onPressed: () {
-                      Navigator.pop(ctx);
-                      _openExtraCreditPaidFlow();
-                    },
-                    icon: const Icon(Icons.payments_outlined),
-                    label: Text(s.extraCreditPaid),
+                  IconButton(
+                    icon: const Icon(Icons.close),
+                    onPressed: () => Navigator.pop(ctx),
                   ),
-                ),
-              ],
-            ),
-            if (state.recentLaborPayments.isNotEmpty) ...[
-              const Divider(height: 24),
-              Text(
-                s.laborPaymentsToday,
-                style: Theme.of(context)
-                    .textTheme
-                    .titleSmall
-                    ?.copyWith(fontWeight: FontWeight.bold),
+                ],
               ),
-              const SizedBox(height: 6),
-              ...state.recentLaborPayments.take(4).map((lp) => ListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.engineering_outlined),
-                    title: Text('${lp.voucherNo} • ${lp.workerName}'),
-                    subtitle: Text(_timeFmt.format(lp.paidAt)),
-                    trailing: Text(
-                      '${s.currency} ${_money.format(lp.amount)}',
-                      style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+            const Divider(height: 1),
+            Expanded(
+              child: payments.isEmpty
+                  ? Center(child: Text(s.noData))
+                  : ListView.builder(
+                      controller: scrollCtrl,
+                      padding: const EdgeInsets.all(12),
+                      itemCount: payments.length,
+                      itemBuilder: (_, i) {
+                        final lp = payments[i];
+                        return Card(
+                          margin: const EdgeInsets.only(bottom: 8),
+                          child: ListTile(
+                            leading: const CircleAvatar(
+                              child: Icon(Icons.engineering_outlined),
+                            ),
+                            title: Text(
+                              '${lp.voucherNo} • ${lp.workerName}',
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.bold),
+                            ),
+                            subtitle: Text(
+                              '${_dateTimeFmt.format(lp.paidAt)}${lp.notes.isNotEmpty ? '\n${lp.notes}' : ''}',
+                            ),
+                            trailing: Text(
+                              '${s.currency} ${_money.format(lp.amount)}',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 15,
+                              ),
+                            ),
+                            onTap: () async {
+                              Navigator.pop(ctx);
+                              final rendered = await ReceiptRenderer
+                                  .renderLaborPaymentReceipt(
+                                payment: lp,
+                                settings: state.settings,
+                                strings: s,
+                              );
+                              if (!mounted) return;
+                              await ReceiptPreviewDialog.show(
+                                context,
+                                rendered: rendered,
+                                title: lp.voucherNo,
+                              );
+                            },
+                          ),
+                        );
+                      },
                     ),
-                    onTap: () async {
-                      Navigator.pop(ctx);
-                      final rendered =
-                          await ReceiptRenderer.renderLaborPaymentReceipt(
-                        payment: lp,
-                        settings: state.settings,
-                        strings: s,
-                      );
-                      if (!mounted) return;
-                      await ReceiptPreviewDialog.show(
-                        context,
-                        rendered: rendered,
-                        title: lp.voucherNo,
-                      );
-                    },
-                  )),
-            ],
+            ),
           ],
         ),
       ),
@@ -318,7 +318,19 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
     final created = await showDialog<LaborPayment>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(s.laborPayment),
+        title: Row(
+          children: [
+            Expanded(child: Text(s.laborPayment)),
+            TextButton.icon(
+              onPressed: () {
+                Navigator.pop(ctx);
+                _openLaborHistorySheet();
+              },
+              icon: const Icon(Icons.history, size: 18),
+              label: Text(s.history),
+            ),
+          ],
+        ),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -494,7 +506,7 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
       return;
     }
 
-    final rate = state.settings.commissionPercent / 100.0;
+    final rate = batch.isPurchased ? 0.0 : (state.settings.commissionPercent / 100.0);
 
     if (batch.isBoxes) {
       final boxes = int.tryParse(_boxesCtrl.text.trim()) ?? 0;
@@ -528,16 +540,19 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
       }
 
       final lineTotal = _priceByBox ? (boxes * price) : (weight * price);
-      final commission = double.parse((lineTotal * rate).toStringAsFixed(2));
-      final vendorShare =
-          double.parse((lineTotal - commission).toStringAsFixed(2));
+      final commission = batch.isPurchased
+          ? 0.0
+          : double.parse((lineTotal * rate).toStringAsFixed(2));
+      final vendorShare = batch.isPurchased
+          ? 0.0
+          : double.parse((lineTotal - commission).toStringAsFixed(2));
 
       setState(() {
         _cart.add(SaleItem(
           batchId: batch.id!,
           batchCode: batch.batchCode,
           vendorId: batch.vendorId,
-          vendorName: batch.vendorName,
+          vendorName: batch.sourceDisplayName,
           fruitName: batch.fruitName,
           weightKg: weight,
           crates: boxes,
@@ -572,16 +587,19 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
       }
 
       final lineTotal = weight * price;
-      final commission = double.parse((lineTotal * rate).toStringAsFixed(2));
-      final vendorShare =
-          double.parse((lineTotal - commission).toStringAsFixed(2));
+      final commission = batch.isPurchased
+          ? 0.0
+          : double.parse((lineTotal * rate).toStringAsFixed(2));
+      final vendorShare = batch.isPurchased
+          ? 0.0
+          : double.parse((lineTotal - commission).toStringAsFixed(2));
 
       setState(() {
         _cart.add(SaleItem(
           batchId: batch.id!,
           batchCode: batch.batchCode,
           vendorId: batch.vendorId,
-          vendorName: batch.vendorName,
+          vendorName: batch.sourceDisplayName,
           fruitName: batch.fruitName,
           weightKg: weight,
           crates: 0,
@@ -646,6 +664,7 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
         paidAmount: paid,
         laborCharge: _laborCharge,
         transportCharge: _transportCharge,
+        discount: _discount,
         notes: _notesCtrl.text.trim(),
       );
 
@@ -697,6 +716,7 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
         _paymentMode = PaymentMode.cash;
         _laborCtrl.clear();
         _transportCtrl.clear();
+        _discountCtrl.clear();
         _paidCtrl.clear();
         _notesCtrl.clear();
         _saving = false;
@@ -760,35 +780,35 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        leadingWidth: state.isFullAccess ? 66 : null,
-        leading: state.isFullAccess
-            ? Padding(
-                padding: const EdgeInsets.only(left: 10, top: 6, bottom: 6),
-                child: Tooltip(
-                  message: '${s.laborPayment} / ${s.extraCreditPaid}',
-                  child: Material(
-                    color: Theme.of(context).colorScheme.primaryContainer,
-                    shape: const CircleBorder(),
-                    elevation: 2,
-                    child: InkWell(
-                      customBorder: const CircleBorder(),
-                      onTap: _openQuickPaymentsBubbleSheet,
-                      child: Center(
-                        child: Icon(
-                          Icons.bubble_chart,
-                          color: Theme.of(context).colorScheme.primary,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              )
-            : null,
         title: Text(s.posTitle),
       ),
       body: ListView(
         padding: const EdgeInsets.all(14),
         children: [
+          // Quick Inline Actions (Labor Payment & Settle Credit) — Full Access Only
+          if (state.isFullAccess) ...[
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton.tonalIcon(
+                    onPressed: _openLaborPaymentDialog,
+                    icon: const Icon(Icons.engineering_outlined),
+                    label: Text(s.laborPayment),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: FilledButton.tonalIcon(
+                    onPressed: _openExtraCreditPaidFlow,
+                    icon: const Icon(Icons.payments_outlined),
+                    label: Text(s.settleCredit),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+          ],
+
           // 1. Batch & Item Entry Card
           Card(
             child: Padding(
@@ -834,10 +854,11 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
                         final remLabel = b.isBoxes
                             ? '${b.remainingCrates - _alreadyInCartBoxes(b.id!)} ${s.unitBoxes}'
                             : '${(b.remainingWeightKg - _alreadyInCartWeight(b.id!)).toStringAsFixed(1)} Kg';
+                        final srcTag = b.isPurchased ? '[${s.purchasedStock}] ' : '';
                         return DropdownMenuItem<int>(
                           value: b.id,
                           child: Text(
-                            '$fruitLabel • ${b.batchCode} (${b.vendorDisplayName}) — $remLabel',
+                            '$srcTag$fruitLabel • ${b.batchCode} (${b.sourceDisplayName}) — $remLabel',
                             overflow: TextOverflow.ellipsis,
                           ),
                         );
@@ -1145,28 +1166,44 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
                         ),
                       ],
                     ),
-                    if (_laborCharge > 0 || _transportCharge > 0) ...[
-                      const SizedBox(height: 10),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            s.rcGrandTotal,
-                            style: const TextStyle(fontWeight: FontWeight.bold),
-                          ),
-                          Text(
-                            '${s.currency} ${_money.format(grandTotal)}',
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 17,
-                              color: Theme.of(context).colorScheme.primary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                    const Divider(height: 24),
+                    const SizedBox(height: 10),
                   ],
+                  // Discount field (available for all POS billing)
+                  TextField(
+                    controller: _discountCtrl,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    decoration: InputDecoration(
+                      labelText: s.discount,
+                      prefixText: '- ${s.currency} ',
+                      prefixIcon: const Icon(Icons.discount_outlined),
+                      border: const OutlineInputBorder(),
+                    ),
+                    onChanged: (_) => setState(() {}),
+                  ),
+                  if (_laborCharge > 0 ||
+                      _transportCharge > 0 ||
+                      _discount > 0) ...[
+                    const SizedBox(height: 10),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          s.rcGrandTotal,
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                        Text(
+                          '${s.currency} ${_money.format(grandTotal)}',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 17,
+                            color: Theme.of(context).colorScheme.primary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                  const Divider(height: 24),
                   Text(
                     s.paymentMode,
                     style: Theme.of(context).textTheme.titleMedium?.copyWith(

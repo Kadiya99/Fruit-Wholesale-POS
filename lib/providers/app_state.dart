@@ -43,6 +43,8 @@ class AppState extends ChangeNotifier {
   List<FruitBatch> _allBatches = [];
   List<Customer> _customers = [];
   List<Sale> _recentSales = [];
+  List<Sale> _allRecentSales = [];
+  List<FruitBatch> _purchasedBatches = [];
   List<SaleReturn> _recentReturns = [];
   List<LaborPayment> _recentLaborPayments = [];
   List<VendorUnsettledSummary> _vendorSummaries = [];
@@ -74,6 +76,8 @@ class AppState extends ChangeNotifier {
       _allBatches.where((b) => b.hasRemainingStock).toList();
   List<Customer> get customers => _customers;
   List<Sale> get recentSales => _recentSales;
+  List<Sale> get allRecentSales => _allRecentSales;
+  List<FruitBatch> get purchasedBatches => _purchasedBatches;
   List<SaleReturn> get recentReturns => _recentReturns;
   List<LaborPayment> get recentLaborPayments => _recentLaborPayments;
   List<VendorUnsettledSummary> get vendorSummaries => _vendorSummaries;
@@ -96,7 +100,7 @@ class AppState extends ChangeNotifier {
     final fbReady = await FirebaseSyncService.ensureInitialized();
     AppLogService.instance.info(
       'System',
-      'App started (v1.1.1)',
+      'App started (v1.1.2)',
       details:
           'DeviceID: $_deviceId | Plan: ${isFullAccess ? 'Full Access' : 'Free Tier'} | Firebase: ${fbReady ? (firebaseProjectId ?? 'Connected') : 'Not configured'}${_appSignatureSha1.isNotEmpty ? ' | SHA-1: $_appSignatureSha1' : ''}',
     );
@@ -135,7 +139,9 @@ class AppState extends ChangeNotifier {
     _vendors = await _db.getVendors();
     _allBatches = await _db.getBatches();
     _customers = await _db.getCustomers();
-    _recentSales = await _db.getSales(limit: 50);
+    _recentSales = await _db.getSales(limit: 50, excludeReturned: true);
+    _allRecentSales = await _db.getSales(limit: 50, excludeReturned: false);
+    _purchasedBatches = await _db.getPurchasedBatches();
     _recentReturns = await _db.getSaleReturns(limit: 50);
     _recentLaborPayments = await _db.getLaborPayments(limit: 50);
     _vendorSummaries = await _db.getVendorUnsettledSummaries();
@@ -503,22 +509,39 @@ class AppState extends ChangeNotifier {
     _triggerBackgroundFirebaseSync();
   }
 
-  Future<String> getNextBatchCode() => _db.generateNextBatchCode();
+  Future<String> getNextBatchCode({
+    StockSource source = StockSource.vendor,
+  }) =>
+      _db.generateNextBatchCode(source: source);
 
   Future<void> addBatch({
     required String batchCode,
     required int vendorId,
     required String fruitName,
     required StockUnit stockUnit,
+    StockSource stockSource = StockSource.vendor,
+    double purchaseUnitCost = 0.0,
+    double purchaseTotalCost = 0.0,
+    String supplierName = '',
     required double quantity,
     String notes = '',
   }) async {
     final isBoxes = stockUnit == StockUnit.boxes;
+    final computedTotal = purchaseTotalCost > 0
+        ? purchaseTotalCost
+        : double.parse((purchaseUnitCost * quantity).toStringAsFixed(2));
     await _db.insertBatch(FruitBatch(
       batchCode: batchCode.trim(),
       vendorId: vendorId,
       fruitName: fruitName.trim(),
       stockUnit: stockUnit,
+      stockSource: stockSource,
+      purchaseUnitCost:
+          stockSource == StockSource.purchased ? purchaseUnitCost : 0.0,
+      purchaseTotalCost:
+          stockSource == StockSource.purchased ? computedTotal : 0.0,
+      supplierName:
+          stockSource == StockSource.purchased ? supplierName.trim() : '',
       initialWeightKg: isBoxes ? 0.0 : quantity,
       remainingWeightKg: isBoxes ? 0.0 : quantity,
       initialCrates: isBoxes ? quantity.round() : 0,
@@ -630,14 +653,18 @@ class AppState extends ChangeNotifier {
     required double paidAmount,
     double laborCharge = 0.0,
     double transportCharge = 0.0,
+    double discount = 0.0,
     String notes = '',
   }) async {
     final effectiveLabor = isFullAccess ? laborCharge : 0.0;
     final effectiveTransport = isFullAccess ? transportCharge : 0.0;
     final invoiceNo = await _db.generateNextInvoiceNo();
     final itemsTotal = items.fold<double>(0.0, (sum, i) => sum + i.lineTotal);
+    final grossTotal = itemsTotal + effectiveLabor + effectiveTransport;
+    final effectiveDiscount = discount.clamp(0.0, grossTotal);
     final total = double.parse(
-        (itemsTotal + effectiveLabor + effectiveTransport).toStringAsFixed(2));
+      (grossTotal - effectiveDiscount).clamp(0.0, double.infinity).toStringAsFixed(2),
+    );
     final commissionTotal =
         items.fold<double>(0.0, (sum, i) => sum + i.commissionAmount);
 
@@ -665,6 +692,7 @@ class AppState extends ChangeNotifier {
       paymentMode: paymentMode,
       laborCharge: effectiveLabor,
       transportCharge: effectiveTransport,
+      discount: effectiveDiscount,
       totalAmount: total,
       paidAmount: actualPaid,
       balanceAmount: balance,

@@ -376,12 +376,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                 style: const TextStyle(
                                     fontWeight: FontWeight.bold),
                               ),
-                              if (sale.balanceAmount > 0)
+                              if (sale.remainingBalance > 0.001)
                                 Text(
-                                  '${s.t("ණය", "Due")}: ${_money.format(sale.balanceAmount)}',
+                                  '${s.t("ණය", "Due")}: ${_money.format(sale.remainingBalance)}',
                                   style: TextStyle(
                                     fontSize: 11,
                                     color: Colors.orange.shade800,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                )
+                              else if (sale.isCreditSettled)
+                                Text(
+                                  s.creditSettledBadge,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: Colors.green.shade700,
                                     fontWeight: FontWeight.w600,
                                   ),
                                 ),
