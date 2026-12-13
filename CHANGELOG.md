@@ -4,6 +4,24 @@ All notable changes to **Fruit Wholesale POS (Android)** are documented in this 
 
 ---
 
+## [v1.1.4_patch_01] — 2026-12-13 (Build `1.1.4+7`)
+
+### ✨ New Features
+- **Cross-Device Sync (Same Phone Number — 2 Android, 2 Windows, or Android + Windows)**:
+  - Added **Cross-Device Sync** in **Settings → Online Backups & Cloud Sync** (Full Access).
+  - Devices logged in with the **same phone number** automatically sync their database (vendors, stocks, customers, bills, returns, settlements, and payments) via Firebase (`pos_phone_sync/{phone}`).
+  - First device automatically registers as the **Main Device**; adding another device automatically syncs from the Main Device as a **Linked Device** while preserving its own local printer & theme hardware settings.
+  - Added **Set as Main Device** button in Settings to promote any device to be the authoritative Main Device, plus **Sync Devices Now** and automatic 30-second background sync polling.
+- **AMOLED Pure Black Theme**:
+  - Added **AMOLED** alongside **Day** and **Dark** in **Settings → Theme Mode** (and quick-cycle in the Dashboard AppBar) with true `#000000` black backgrounds and hairline card borders.
+
+### 🐛 Bug Fixes & Code Audit
+- Fixed `AppUpdateService.compareVersions` so patch versions such as `1.1.4_patch_01` compare accurately (`1.1.4 < 1.1.4_patch_01 < 1.1.5`).
+- Preserved local device role (`isMainDevice`), cross-device sync state, and hardware printer settings when restoring cross-device snapshots.
+- Updated `firestore.rules` with `pos_phone_sync/{phoneKey}` support.
+
+---
+
 ## [v1.1.4] — 2026-12-13 (Build `1.1.4+6`)
 
 ### ✨ New Features & UI Improvements

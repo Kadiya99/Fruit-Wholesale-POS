@@ -59,10 +59,14 @@ class ShopSettings {
   final String appLockPin;
   final bool lockOnBackground;
   final bool darkMode;
+  final bool amoledMode;
   final String themeColorHex; // e.g. '#1B7F4B'
   final int buttonRadius; // 2 (Square), 10 (Soft), 16 (Rounded), 24 (Pill)
   final int recentBillsLimit; // 5, 10, 20
   final int firebaseSyncBillInterval; // 1, 3, 5, or custom >= 1
+  final bool crossDeviceSyncEnabled;
+  final bool isMainDevice;
+  final String lastCrossDeviceSyncAt;
   final int autoRefreshSeconds; // 0 = Off, 15, 30, 60, 300
   final bool setupCompleted;
   final String signedInPhone;
@@ -103,10 +107,14 @@ class ShopSettings {
     this.appLockPin = '',
     this.lockOnBackground = true,
     this.darkMode = false,
+    this.amoledMode = false,
     this.themeColorHex = '#1B7F4B',
     this.buttonRadius = 10,
     this.recentBillsLimit = 5,
     this.firebaseSyncBillInterval = 1,
+    this.crossDeviceSyncEnabled = false,
+    this.isMainDevice = true,
+    this.lastCrossDeviceSyncAt = '',
     this.autoRefreshSeconds = 0,
     this.setupCompleted = true,
     this.signedInPhone = '',
@@ -176,10 +184,14 @@ class ShopSettings {
     String? appLockPin,
     bool? lockOnBackground,
     bool? darkMode,
+    bool? amoledMode,
     String? themeColorHex,
     int? buttonRadius,
     int? recentBillsLimit,
     int? firebaseSyncBillInterval,
+    bool? crossDeviceSyncEnabled,
+    bool? isMainDevice,
+    String? lastCrossDeviceSyncAt,
     int? autoRefreshSeconds,
     bool? setupCompleted,
     String? signedInPhone,
@@ -226,11 +238,17 @@ class ShopSettings {
       appLockPin: appLockPin ?? this.appLockPin,
       lockOnBackground: lockOnBackground ?? this.lockOnBackground,
       darkMode: darkMode ?? this.darkMode,
+      amoledMode: amoledMode ?? this.amoledMode,
       themeColorHex: themeColorHex ?? this.themeColorHex,
       buttonRadius: buttonRadius ?? this.buttonRadius,
       recentBillsLimit: recentBillsLimit ?? this.recentBillsLimit,
       firebaseSyncBillInterval:
           firebaseSyncBillInterval ?? this.firebaseSyncBillInterval,
+      crossDeviceSyncEnabled:
+          crossDeviceSyncEnabled ?? this.crossDeviceSyncEnabled,
+      isMainDevice: isMainDevice ?? this.isMainDevice,
+      lastCrossDeviceSyncAt:
+          lastCrossDeviceSyncAt ?? this.lastCrossDeviceSyncAt,
       autoRefreshSeconds: autoRefreshSeconds ?? this.autoRefreshSeconds,
       setupCompleted: setupCompleted ?? this.setupCompleted,
       signedInPhone: signedInPhone ?? this.signedInPhone,
@@ -274,6 +292,7 @@ class ShopSettings {
       'app_lock_pin': appLockPin,
       'lock_on_background': lockOnBackground,
       'dark_mode': darkMode,
+      'amoled_mode': amoledMode,
       'theme_color_hex': themeColorHex,
       'button_radius': buttonRadius,
       'recent_bills_limit': recentBillsLimit,
@@ -339,6 +358,7 @@ class ShopSettings {
       appLockPin: (map['app_lock_pin'] as String?) ?? '',
       lockOnBackground: (map['lock_on_background'] as bool?) ?? true,
       darkMode: (map['dark_mode'] as bool?) ?? false,
+      amoledMode: (map['amoled_mode'] as bool?) ?? false,
       themeColorHex: (map['theme_color_hex'] as String?) ?? '#1B7F4B',
       buttonRadius:
           ((map['button_radius'] as num?)?.toInt() ?? 10).clamp(0, 28),

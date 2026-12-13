@@ -104,10 +104,65 @@ class _FruitWholesalePosAppState extends State<FruitWholesalePosApp>
       ),
     );
 
-    ThemeData buildAppTheme(Brightness brightness) {
+    ThemeData buildAppTheme(Brightness brightness, {bool amoled = false}) {
+      final baseScheme = ColorScheme.fromSeed(
+        seedColor: seedColor,
+        brightness: brightness,
+      );
+      if (brightness == Brightness.dark && amoled) {
+        final amoledScheme = baseScheme.copyWith(
+          surface: Colors.black,
+          surfaceContainerLowest: Colors.black,
+          surfaceContainerLow: const Color(0xFF070707),
+          surfaceContainer: const Color(0xFF0C0C0C),
+          surfaceContainerHigh: const Color(0xFF141414),
+          surfaceContainerHighest: const Color(0xFF1C1C1C),
+        );
+        return ThemeData(
+          useMaterial3: true,
+          colorScheme: amoledScheme,
+          brightness: Brightness.dark,
+          scaffoldBackgroundColor: Colors.black,
+          canvasColor: Colors.black,
+          appBarTheme: const AppBarTheme(
+            backgroundColor: Colors.black,
+            surfaceTintColor: Colors.transparent,
+          ),
+          drawerTheme: const DrawerThemeData(
+            backgroundColor: Colors.black,
+            surfaceTintColor: Colors.transparent,
+          ),
+          navigationBarTheme: const NavigationBarThemeData(
+            backgroundColor: Colors.black,
+            surfaceTintColor: Colors.transparent,
+          ),
+          dialogTheme: const DialogThemeData(
+            backgroundColor: Color(0xFF0B0B0B),
+            surfaceTintColor: Colors.transparent,
+          ),
+          cardTheme: CardThemeData(
+            color: const Color(0xFF0A0A0A),
+            surfaceTintColor: Colors.transparent,
+            elevation: 0,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+              side: const BorderSide(color: Color(0xFF222222), width: 1),
+            ),
+          ),
+          filledButtonTheme: FilledButtonThemeData(
+            style: FilledButton.styleFrom(shape: btnShape),
+          ),
+          outlinedButtonTheme: OutlinedButtonThemeData(
+            style: OutlinedButton.styleFrom(shape: btnShape),
+          ),
+          elevatedButtonTheme: ElevatedButtonThemeData(
+            style: ElevatedButton.styleFrom(shape: btnShape),
+          ),
+        );
+      }
       return ThemeData(
         useMaterial3: true,
-        colorSchemeSeed: seedColor,
+        colorScheme: baseScheme,
         brightness: brightness,
         cardTheme: CardThemeData(
           elevation: 1,
@@ -142,7 +197,10 @@ class _FruitWholesalePosAppState extends State<FruitWholesalePosApp>
       ],
       themeMode: state.settings.darkMode ? ThemeMode.dark : ThemeMode.light,
       theme: buildAppTheme(Brightness.light),
-      darkTheme: buildAppTheme(Brightness.dark),
+      darkTheme: buildAppTheme(
+        Brightness.dark,
+        amoled: state.settings.amoledMode,
+      ),
       home: home,
     );
   }

@@ -11,6 +11,8 @@ import 'package:fruit_wholesale_pos/models/shop_settings.dart';
 import 'package:fruit_wholesale_pos/models/vendor.dart';
 import 'package:fruit_wholesale_pos/models/vendor_settlement.dart';
 import 'package:fruit_wholesale_pos/services/app_log_service.dart';
+import 'package:fruit_wholesale_pos/services/app_update_service.dart';
+import 'package:fruit_wholesale_pos/services/cross_device_sync_service.dart';
 import 'package:fruit_wholesale_pos/services/firebase_sync_service.dart';
 import 'package:fruit_wholesale_pos/services/license_service.dart';
 import 'package:fruit_wholesale_pos/services/receipt_renderer.dart';
@@ -413,5 +415,35 @@ void main() {
     const en = AppStrings(AppLanguage.en);
     expect(en.vendorBatches, 'Stocks');
     expect(en.extraCreditPaid, 'Settle Credit');
+  });
+
+  test('v1.1.4_patch_01 patch version comparison, AMOLED, themes, Other Payments, and cross-device phone key', () {
+    expect(AppUpdateService.compareVersions('1.1.4_patch_01', '1.1.4'), greaterThan(0));
+    expect(AppUpdateService.compareVersions('1.1.4_patch_02', '1.1.4_patch_01'), greaterThan(0));
+    expect(AppUpdateService.compareVersions('1.1.5', '1.1.4_patch_01'), greaterThan(0));
+    expect(AppUpdateService.compareVersions('v1.1.4_patch_01', '1.1.4_patch_01'), 0);
+
+    const cfg = ShopSettings(
+      darkMode: true,
+      amoledMode: true,
+      themeColorHex: '#0D6EFD',
+      buttonRadius: 24,
+      recentBillsLimit: 10,
+      firebaseSyncBillInterval: 3,
+    );
+    final restored = ShopSettings.fromBackupMap(cfg.toBackupMap());
+    expect(restored.amoledMode, isTrue);
+    expect(restored.themeColorHex, '#0D6EFD');
+    expect(restored.themeColorValue, 0xFF0D6EFD);
+    expect(restored.buttonRadius, 24);
+    expect(restored.recentBillsLimit, 10);
+    expect(restored.firebaseSyncBillInterval, 3);
+
+    expect(CrossDeviceSyncService.normalizePhoneKey('+94 77 123 4567'), '771234567');
+    expect(CrossDeviceSyncService.normalizePhoneKey('0771234567'), '771234567');
+
+    const en = AppStrings(AppLanguage.en);
+    expect(en.laborPayment, 'Other Payments');
+    expect(en.laborHistory, 'Other Payments History');
   });
 }

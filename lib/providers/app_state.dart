@@ -14,6 +14,7 @@ import '../models/shop_settings.dart';
 import '../models/vendor.dart';
 import '../models/vendor_settlement.dart';
 import '../services/app_log_service.dart';
+import '../services/cross_device_sync_service.dart';
 import '../services/database_service.dart';
 import '../services/device_id_service.dart';
 import '../services/firebase_license_service.dart';
@@ -30,11 +31,16 @@ class AppState extends ChangeNotifier {
       FirebaseSyncService(_db, _settingsService);
   late final GoogleDriveBackupService _googleDriveService =
       GoogleDriveBackupService(_db, _settingsService);
+  late final CrossDeviceSyncService _crossDeviceSyncService =
+      CrossDeviceSyncService(_db, _settingsService);
   Timer? _autoRefreshTimer;
+  Timer? _crossSyncPollTimer;
 
   bool _isLoading = true;
   bool _isLocked = false;
   bool _isSyncingCloud = false;
+  bool _isCrossSyncBusy = false;
+  CrossDeviceRoomInfo? _crossDeviceRoomInfo;
   int _billsSinceLastFirebaseSync = 0;
   String _deviceId = '';
   String _appSignatureSha1 = '';
@@ -57,6 +63,7 @@ class AppState extends ChangeNotifier {
   bool get isLoading => _isLoading;
   bool get isLocked => _isLocked;
   bool get isSyncingCloud => _isSyncingCloud;
+  CrossDeviceRoomInfo? get crossDeviceRoomInfo => _crossDeviceRoomInfo;
   String get deviceId => _deviceId;
   String get appSignatureSha1 => _appSignatureSha1;
   String? get firebaseProjectId => FirebaseSyncService.activeProjectId;
@@ -100,10 +107,11 @@ class AppState extends ChangeNotifier {
         _settings.appLockPin.trim().isNotEmpty;
     await refreshAll();
     _configureAutoRefreshTimer();
+    _configureCrossSyncPollTimer();
     final fbReady = await FirebaseSyncService.ensureInitialized();
     AppLogService.instance.info(
       'System',
-      'App started (v1.1.4)',
+      'App started (v1.1.4_patch_01)',
       details:
           'DeviceID: $_deviceId | Plan: ${isFullAccess ? 'Full Access' : 'Free Tier'} | Firebase: ${fbReady ? (firebaseProjectId ?? 'Connected') : 'Not configured'}${_appSignatureSha1.isNotEmpty ? ' | SHA-1: $_appSignatureSha1' : ''}',
     );
@@ -112,6 +120,9 @@ class AppState extends ChangeNotifier {
     // Quietly sync license status with Firebase on startup (auto-unlocks issued/upgraded plans & enforces revocations)
     if (isPhoneSignedIn) {
       unawaited(checkCloudLicenseSilently());
+      if (isFullAccess && _settings.crossDeviceSyncEnabled) {
+        unawaited(_pollCrossDeviceSilently());
+      }
     }
   }
 
@@ -150,6 +161,7 @@ class AppState extends ChangeNotifier {
     _recomputeLicense();
     await _settingsService.saveSettings(_settings);
     _configureAutoRefreshTimer();
+    _configureCrossSyncPollTimer();
     AppLogService.instance.info(
       'LicenseCloud',
       'Synced active license from Firebase',
@@ -165,11 +177,13 @@ class AppState extends ChangeNotifier {
       phones: _settings.phones.isNotEmpty ? [_settings.phones.first] : const [],
       autoRefreshSeconds: 0,
       appLockEnabled: false,
+      crossDeviceSyncEnabled: false,
     );
     _isLocked = false;
     _recomputeLicense();
     await _settingsService.saveSettings(_settings);
     _configureAutoRefreshTimer();
+    _configureCrossSyncPollTimer();
     AppLogService.instance.warn(
       'LicenseCloud',
       'License plan removed/revoked by admin — reverted to Free Tier',
@@ -198,9 +212,22 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  void _configureCrossSyncPollTimer() {
+    _crossSyncPollTimer?.cancel();
+    _crossSyncPollTimer = null;
+    if (!isFullAccess || !_settings.crossDeviceSyncEnabled || !isPhoneSignedIn) {
+      return;
+    }
+    _crossSyncPollTimer = Timer.periodic(
+      const Duration(seconds: 30),
+      (_) => unawaited(_pollCrossDeviceSilently()),
+    );
+  }
+
   @override
   void dispose() {
     _autoRefreshTimer?.cancel();
+    _crossSyncPollTimer?.cancel();
     super.dispose();
   }
 
@@ -543,30 +570,238 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  void _triggerBackgroundFirebaseSync() {
-    if (!isFullAccess || !_settings.firebaseAutoSyncEnabled) return;
+  void _triggerBackgroundFirebaseSync({bool includeCrossDevice = true}) {
+    if (!isFullAccess) return;
+    if (_settings.firebaseAutoSyncEnabled) {
+      unawaited(
+        _firebaseSyncService
+            .syncToFirebase(
+              phone: _settings.signedInPhone,
+              deviceId: _deviceId,
+              interactiveAuth: false,
+            )
+            .then((syncedAt) async {
+              _settings = _settings.copyWith(
+                lastFirebaseSyncAt: syncedAt.toIso8601String(),
+              );
+              await _settingsService.saveSettings(_settings);
+              notifyListeners();
+            })
+            .catchError((Object e, StackTrace st) {
+              AppLogService.instance.warn(
+                'Firebase',
+                'Background auto-sync skipped/failed',
+                details: '$e',
+              );
+            }),
+      );
+    }
+    if (includeCrossDevice &&
+        _settings.crossDeviceSyncEnabled &&
+        isPhoneSignedIn) {
+      _triggerBackgroundCrossDevicePush();
+    }
+  }
+
+  // -------------------- CROSS-DEVICE SYNC (SAME PHONE NUMBER) --------------------
+
+  void _triggerBackgroundCrossDevicePush() {
+    if (!isFullAccess ||
+        !_settings.crossDeviceSyncEnabled ||
+        !isPhoneSignedIn ||
+        _isCrossSyncBusy) {
+      return;
+    }
+    _isCrossSyncBusy = true;
     unawaited(
-      _firebaseSyncService
-          .syncToFirebase(
+      _crossDeviceSyncService
+          .pushSnapshot(
             phone: _settings.signedInPhone,
             deviceId: _deviceId,
-            interactiveAuth: false,
+            claimMainDevice: _settings.isMainDevice,
           )
-          .then((syncedAt) async {
+          .then((outcome) async {
+            _crossDeviceRoomInfo = outcome.roomInfo;
             _settings = _settings.copyWith(
-              lastFirebaseSyncAt: syncedAt.toIso8601String(),
+              isMainDevice: outcome.isMainDevice,
+              lastCrossDeviceSyncAt: outcome.syncedAt,
             );
             await _settingsService.saveSettings(_settings);
             notifyListeners();
           })
           .catchError((Object e, StackTrace st) {
             AppLogService.instance.warn(
-              'Firebase',
-              'Background auto-sync skipped/failed',
+              'CrossSync',
+              'Background cross-device push failed',
               details: '$e',
             );
-          }),
+          })
+          .whenComplete(() => _isCrossSyncBusy = false),
     );
+  }
+
+  Future<void> _pollCrossDeviceSilently() async {
+    if (!isFullAccess ||
+        !_settings.crossDeviceSyncEnabled ||
+        !isPhoneSignedIn ||
+        _isCrossSyncBusy) {
+      return;
+    }
+    _isCrossSyncBusy = true;
+    try {
+      final outcome = await _crossDeviceSyncService.smartSync(
+        phone: _settings.signedInPhone,
+        deviceId: _deviceId,
+        currentIsMain: _settings.isMainDevice,
+        lastSyncedAt: _settings.lastCrossDeviceSyncAt,
+        pullOnlyIfNewer: true,
+      );
+      _crossDeviceRoomInfo = outcome.roomInfo;
+      if (outcome.action == 'pulled') {
+        await reloadSettingsAndData();
+        _settings = _settings.copyWith(
+          isMainDevice: outcome.isMainDevice,
+          lastCrossDeviceSyncAt: outcome.syncedAt,
+        );
+        await _settingsService.saveSettings(_settings);
+        notifyListeners();
+      } else if (outcome.isMainDevice != _settings.isMainDevice) {
+        _settings = _settings.copyWith(isMainDevice: outcome.isMainDevice);
+        await _settingsService.saveSettings(_settings);
+        notifyListeners();
+      }
+    } catch (e) {
+      AppLogService.instance.warn(
+        'CrossSync',
+        'Background cross-device poll skipped',
+        details: '$e',
+      );
+    } finally {
+      _isCrossSyncBusy = false;
+    }
+  }
+
+  Future<CrossDeviceSyncOutcome> setCrossDeviceSyncEnabled(bool enabled) async {
+    if (!isFullAccess) {
+      throw StateError('Cross-Device Sync requires Full Access.');
+    }
+    if (!enabled) {
+      _settings = _settings.copyWith(crossDeviceSyncEnabled: false);
+      await _settingsService.saveSettings(_settings);
+      _configureCrossSyncPollTimer();
+      notifyListeners();
+      return CrossDeviceSyncOutcome(
+        action: 'up_to_date',
+        isMainDevice: _settings.isMainDevice,
+        syncedAt: _settings.lastCrossDeviceSyncAt,
+        roomInfo: _crossDeviceRoomInfo,
+      );
+    }
+
+    _isSyncingCloud = true;
+    _isCrossSyncBusy = true;
+    notifyListeners();
+    try {
+      final outcome = await _crossDeviceSyncService.enableAndSync(
+        phone: _settings.signedInPhone,
+        deviceId: _deviceId,
+      );
+      _crossDeviceRoomInfo = outcome.roomInfo;
+      if (outcome.action == 'pulled') {
+        await reloadSettingsAndData();
+      }
+      _settings = _settings.copyWith(
+        crossDeviceSyncEnabled: true,
+        isMainDevice: outcome.isMainDevice,
+        lastCrossDeviceSyncAt: outcome.syncedAt,
+      );
+      await _settingsService.saveSettings(_settings);
+      _configureCrossSyncPollTimer();
+      return outcome;
+    } finally {
+      _isSyncingCloud = false;
+      _isCrossSyncBusy = false;
+      notifyListeners();
+    }
+  }
+
+  Future<CrossDeviceSyncOutcome> setAsMainDevice() async {
+    if (!isFullAccess) {
+      throw StateError('Cross-Device Sync requires Full Access.');
+    }
+    _isSyncingCloud = true;
+    _isCrossSyncBusy = true;
+    notifyListeners();
+    try {
+      final outcome = await _crossDeviceSyncService.pushSnapshot(
+        phone: _settings.signedInPhone,
+        deviceId: _deviceId,
+        claimMainDevice: true,
+      );
+      _crossDeviceRoomInfo = outcome.roomInfo;
+      _settings = _settings.copyWith(
+        crossDeviceSyncEnabled: true,
+        isMainDevice: true,
+        lastCrossDeviceSyncAt: outcome.syncedAt,
+      );
+      await _settingsService.saveSettings(_settings);
+      _configureCrossSyncPollTimer();
+      return outcome;
+    } finally {
+      _isSyncingCloud = false;
+      _isCrossSyncBusy = false;
+      notifyListeners();
+    }
+  }
+
+  Future<CrossDeviceSyncOutcome> syncCrossDeviceNow() async {
+    if (!isFullAccess) {
+      throw StateError('Cross-Device Sync requires Full Access.');
+    }
+    _isSyncingCloud = true;
+    _isCrossSyncBusy = true;
+    notifyListeners();
+    try {
+      final outcome = await _crossDeviceSyncService.smartSync(
+        phone: _settings.signedInPhone,
+        deviceId: _deviceId,
+        currentIsMain: _settings.isMainDevice,
+        lastSyncedAt: _settings.lastCrossDeviceSyncAt,
+      );
+      _crossDeviceRoomInfo = outcome.roomInfo;
+      if (outcome.action == 'pulled') {
+        await reloadSettingsAndData();
+      }
+      _settings = _settings.copyWith(
+        isMainDevice: outcome.isMainDevice,
+        lastCrossDeviceSyncAt: outcome.syncedAt,
+      );
+      await _settingsService.saveSettings(_settings);
+      return outcome;
+    } finally {
+      _isSyncingCloud = false;
+      _isCrossSyncBusy = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> refreshCrossDeviceStatus() async {
+    if (!isFullAccess || !isPhoneSignedIn) return;
+    try {
+      final info = await _crossDeviceSyncService.fetchRoomInfo(
+        phone: _settings.signedInPhone,
+      );
+      _crossDeviceRoomInfo = info;
+      if (info != null && info.mainDeviceId.isNotEmpty) {
+        final normId = LicenseService.normalizeDeviceId(_deviceId);
+        final isMain = info.mainDeviceId == normId;
+        if (isMain != _settings.isMainDevice) {
+          _settings = _settings.copyWith(isMainDevice: isMain);
+          await _settingsService.saveSettings(_settings);
+        }
+      }
+      notifyListeners();
+    } catch (_) {}
   }
 
   // -------------------- APP LOCK --------------------
@@ -604,6 +839,7 @@ class AppState extends ChangeNotifier {
         autoRefreshSeconds: 0,
         appLockEnabled: false,
         firebaseAutoSyncEnabled: false,
+        crossDeviceSyncEnabled: false,
       );
     }
     _settings = effective;
@@ -613,8 +849,9 @@ class AppState extends ChangeNotifier {
     }
     await _settingsService.saveSettings(effective);
     _configureAutoRefreshTimer();
+    _configureCrossSyncPollTimer();
     notifyListeners();
-    _triggerBackgroundFirebaseSync();
+    _triggerBackgroundFirebaseSync(includeCrossDevice: false);
   }
 
   Future<void> toggleLanguage() async {
@@ -624,8 +861,15 @@ class AppState extends ChangeNotifier {
     await updateSettings(_settings.copyWith(language: nextLang));
   }
 
+  /// Cycles Day -> Dark -> AMOLED -> Day.
   Future<void> toggleDarkMode() async {
-    await updateSettings(_settings.copyWith(darkMode: !_settings.darkMode));
+    if (!_settings.darkMode) {
+      await updateSettings(_settings.copyWith(darkMode: true, amoledMode: false));
+    } else if (!_settings.amoledMode) {
+      await updateSettings(_settings.copyWith(darkMode: true, amoledMode: true));
+    } else {
+      await updateSettings(_settings.copyWith(darkMode: false, amoledMode: false));
+    }
   }
 
   Future<String> saveBrandingImage({
@@ -646,16 +890,19 @@ class AppState extends ChangeNotifier {
   }) async {
     await _db.insertFruit(nameSi: nameSi, nameEn: nameEn);
     await refreshAll();
+    _triggerBackgroundCrossDevicePush();
   }
 
   Future<void> updateFruit(FruitCatalogItem item) async {
     await _db.updateFruit(item);
     await refreshAll();
+    _triggerBackgroundCrossDevicePush();
   }
 
   Future<void> deleteFruit(int id) async {
     await _db.deleteFruit(id);
     await refreshAll();
+    _triggerBackgroundCrossDevicePush();
   }
 
   // -------------------- VENDOR & BATCH ACTIONS --------------------
@@ -881,8 +1128,11 @@ class AppState extends ChangeNotifier {
       final interval = _settings.firebaseSyncBillInterval.clamp(1, 1000);
       if (_billsSinceLastFirebaseSync >= interval) {
         _billsSinceLastFirebaseSync = 0;
-        _triggerBackgroundFirebaseSync();
+        _triggerBackgroundFirebaseSync(includeCrossDevice: false);
       }
+    }
+    if (isFullAccess && _settings.crossDeviceSyncEnabled) {
+      _triggerBackgroundCrossDevicePush();
     }
     return saved;
   }

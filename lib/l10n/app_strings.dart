@@ -374,4 +374,15 @@ class AppStrings {
   String get customLabel => t('වෙනත්', 'Custom');
   String get driveBackupFolderInfo => t('Google Drive ෆෝල්ඩරය: Fruit Wholesale POS Backups', 'Google Drive Folder: Fruit Wholesale POS Backups');
   String get addFruitTypeBtn => t('පළතුරු වර්ගයක් එක් කරන්න', 'Add Fruit Type');
+
+  // v1.1.4_patch_01 AMOLED Theme & Cross-Device Sync
+  String get amoledMode => t('AMOLED කළු', 'AMOLED');
+  String get crossDeviceSyncTitle => t('බහු-උපාංග සමමුහුර්තකරණය (Cross-Device Sync)', 'Cross-Device Sync (Same Phone)');
+  String get crossDeviceSyncSubtitle => t('එකම දුරකථන අංකයෙන් ඇතුළු වූ Android / Windows උපාංග අතර දත්ත ස්වයංක්‍රීයව Sync කරන්න', 'Auto-sync database across Android & Windows devices signed in with the same phone number');
+  String get enableCrossDeviceSync => t('Cross-Device Sync සක්‍රීය කරන්න', 'Enable Cross-Device Sync');
+  String get mainDeviceBadge => t('ප්‍රධාන උපාංගය (Main Device)', 'Main Device');
+  String get secondaryDeviceBadge => t('සම්බන්ධිත උපාංගය (Linked Device)', 'Linked Device');
+  String get setAsMainDevice => t('ප්‍රධාන උපාංගය ලෙස සකසන්න', 'Set as Main Device');
+  String get syncDevicesNow => t('උපාංග දැන් Sync කරන්න', 'Sync Devices Now');
+  String get linkedDevicesLabel => t('සම්බන්ධිත උපාංග', 'Linked Devices');
 }

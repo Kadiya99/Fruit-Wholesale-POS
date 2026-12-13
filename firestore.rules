@@ -16,6 +16,12 @@ service cloud.firestore {
       allow read, write: if true;
     }
 
+    // Cross-device database sync for devices signed in with the same phone number (v1.1.4_patch_01).
+    // Supports syncing between 2 Android devices, 2 Windows PCs, or Android + Windows.
+    match /pos_phone_sync/{phoneKey}/{document=**} {
+      allow read, write: if true;
+    }
+
     // Deny all other paths by default
     match /{document=**} {
       allow read, write: if false;

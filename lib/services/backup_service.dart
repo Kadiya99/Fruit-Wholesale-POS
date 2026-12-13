@@ -30,7 +30,10 @@ class BackupService {
     return map;
   }
 
-  Future<void> restoreFullBackupMap(Map<String, dynamic> decoded) async {
+  Future<void> restoreFullBackupMap(
+    Map<String, dynamic> decoded, {
+    bool preserveLocalHardware = false,
+  }) async {
     if (!decoded.containsKey('vendors')) {
       throw const FormatException('Invalid Fruit POS backup JSON file.');
     }
@@ -56,17 +59,35 @@ class BackupService {
       }
 
       final currentSettings = await _settingsService.loadSettings();
-      final restoredSettings = ShopSettings.fromBackupMap(
+      var restoredSettings = ShopSettings.fromBackupMap(
         settingsMap,
-        companyLogoPath: companyLogoPath,
-        thermalHeaderPath: thermalHeaderPath,
+        companyLogoPath: companyLogoPath ?? currentSettings.companyLogoPath,
+        thermalHeaderPath:
+            thermalHeaderPath ?? currentSettings.thermalHeaderPath,
       ).copyWith(
         signedInPhone: currentSettings.signedInPhone,
         phoneSignInCompleted: currentSettings.phoneSignInCompleted,
         licenseKey: currentSettings.licenseKey,
+        crossDeviceSyncEnabled: currentSettings.crossDeviceSyncEnabled,
+        isMainDevice: currentSettings.isMainDevice,
+        lastCrossDeviceSyncAt: currentSettings.lastCrossDeviceSyncAt,
         lastFirebaseSyncAt: currentSettings.lastFirebaseSyncAt,
         lastGoogleDriveBackupAt: currentSettings.lastGoogleDriveBackupAt,
       );
+      if (preserveLocalHardware) {
+        restoredSettings = restoredSettings.copyWith(
+          printerType: currentSettings.printerType,
+          printerIp: currentSettings.printerIp,
+          printerPort: currentSettings.printerPort,
+          bluetoothPrinterName: currentSettings.bluetoothPrinterName,
+          bluetoothPrinterAddress: currentSettings.bluetoothPrinterAddress,
+          usbPrinterName: currentSettings.usbPrinterName,
+          usbVendorId: currentSettings.usbVendorId,
+          usbProductId: currentSettings.usbProductId,
+          darkMode: currentSettings.darkMode,
+          amoledMode: currentSettings.amoledMode,
+        );
+      }
       await _settingsService.saveSettings(restoredSettings);
     }
   }

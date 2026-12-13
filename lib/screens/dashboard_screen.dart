@@ -277,11 +277,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
         ),
         actions: [
           IconButton(
-            tooltip: settings.darkMode ? s.dayMode : s.nightMode,
+            tooltip: !settings.darkMode
+                ? s.nightMode
+                : (!settings.amoledMode ? s.amoledMode : s.dayMode),
             icon: Icon(
-              settings.darkMode
-                  ? Icons.light_mode_outlined
-                  : Icons.dark_mode_outlined,
+              !settings.darkMode
+                  ? Icons.dark_mode_outlined
+                  : (settings.amoledMode
+                      ? Icons.contrast
+                      : Icons.light_mode_outlined),
             ),
             onPressed: () => state.toggleDarkMode(),
           ),
@@ -302,7 +306,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
         ],
       ),
       body: RefreshIndicator(
-        onRefresh: state.refreshAll,
+        onRefresh: () async {
+          if (state.isFullAccess && state.settings.crossDeviceSyncEnabled) {
+            try {
+              await state.syncCrossDeviceNow();
+            } catch (_) {}
+          }
+          await state.refreshAll();
+        },
         child: ListView(
           padding: const EdgeInsets.all(14),
           children: [

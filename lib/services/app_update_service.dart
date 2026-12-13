@@ -31,30 +31,43 @@ class AppReleaseInfo {
 /// Checks GitHub Releases (`Kadiya99/Fruit-Wholesale-POS`), downloads release APKs
 /// with progress reporting, and triggers Android's native Package Installer.
 class AppUpdateService {
-  static const String currentVersion = '1.1.4';
+  static const String currentVersion = '1.1.4_patch_01';
   static const String githubRepo = 'Kadiya99/Fruit-Wholesale-POS';
   static const _channel = MethodChannel('com.fruitpos/app_updater');
 
   static AppReleaseInfo? latestAvailable;
 
-  /// Compares two semantic version strings (e.g. "1.1.4" vs "1.1.3").
+  /// Compares two version strings including `_patch_XX` suffixes
+  /// (e.g. "1.1.4" < "1.1.4_patch_01" < "1.1.4_patch_02" < "1.1.5").
   /// Returns >0 if `a > b`, 0 if equal, <0 if `a < b`.
   static int compareVersions(String a, String b) {
     final pa = _parseVersionParts(a);
     final pb = _parseVersionParts(b);
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < 4; i++) {
       if (pa[i] != pb[i]) return pa[i].compareTo(pb[i]);
     }
     return 0;
   }
 
   static List<int> _parseVersionParts(String raw) {
-    final cleaned = raw.trim().replaceFirst(RegExp(r'^[vV]'), '').split('+').first.split('-').first;
+    var cleaned = raw.trim().replaceFirst(RegExp(r'^[vV]'), '').split('+').first;
+    int patchSuffix = 0;
+    final patchMatch = RegExp(
+      r'[_-]?patch[_-]?(\d+)$',
+      caseSensitive: false,
+    ).firstMatch(cleaned);
+    if (patchMatch != null) {
+      patchSuffix = int.tryParse(patchMatch.group(1) ?? '') ?? 0;
+      cleaned = cleaned.substring(0, patchMatch.start);
+    }
+    cleaned = cleaned.split('-').first.split('_').first;
     final parts = cleaned.split('.');
-    return List<int>.generate(3, (i) {
-      if (i >= parts.length) return 0;
-      return int.tryParse(parts[i].replaceAll(RegExp(r'\D'), '')) ?? 0;
-    });
+    return [
+      parts.isNotEmpty ? (int.tryParse(parts[0].replaceAll(RegExp(r'\D'), '')) ?? 0) : 0,
+      parts.length > 1 ? (int.tryParse(parts[1].replaceAll(RegExp(r'\D'), '')) ?? 0) : 0,
+      parts.length > 2 ? (int.tryParse(parts[2].replaceAll(RegExp(r'\D'), '')) ?? 0) : 0,
+      patchSuffix,
+    ];
   }
 
   /// Queries GitHub Releases for the latest version.

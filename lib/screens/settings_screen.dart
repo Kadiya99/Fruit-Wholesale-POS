@@ -121,6 +121,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _customIntervalMode = ![1, 3, 5].contains(_firebaseSyncBillInterval);
       _initialized = true;
       _loadGoogleAccountStatus();
+      if (context.read<AppState>().isFullAccess) {
+        context.read<AppState>().refreshCrossDeviceStatus();
+      }
     }
   }
 
@@ -1187,23 +1190,36 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ?.copyWith(fontWeight: FontWeight.bold),
                   ),
                   const SizedBox(height: 10),
-                  SegmentedButton<bool>(
+                  SegmentedButton<String>(
                     segments: [
                       ButtonSegment(
-                        value: false,
+                        value: 'day',
                         label: Text(s.dayMode),
-                        icon: const Icon(Icons.light_mode_outlined),
+                        icon: const Icon(Icons.light_mode_outlined, size: 16),
                       ),
                       ButtonSegment(
-                        value: true,
+                        value: 'dark',
                         label: Text(s.nightMode),
-                        icon: const Icon(Icons.dark_mode_outlined),
+                        icon: const Icon(Icons.dark_mode_outlined, size: 16),
+                      ),
+                      ButtonSegment(
+                        value: 'amoled',
+                        label: Text(s.amoledMode),
+                        icon: const Icon(Icons.contrast, size: 16),
                       ),
                     ],
-                    selected: {settings.darkMode},
+                    selected: {
+                      !settings.darkMode
+                          ? 'day'
+                          : (settings.amoledMode ? 'amoled' : 'dark')
+                    },
                     onSelectionChanged: (sel) {
+                      final mode = sel.first;
                       state.updateSettings(
-                        settings.copyWith(darkMode: sel.first),
+                        settings.copyWith(
+                          darkMode: mode != 'day',
+                          amoledMode: mode == 'amoled',
+                        ),
                       );
                     },
                   ),
@@ -2402,6 +2418,235 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
                     const Divider(height: 24),
 
+                    // Cross-Device Sync (Same Phone Number — 2 Android / 2 Windows / Android + Windows)
+                    Row(
+                      children: [
+                        const Icon(Icons.devices_outlined, size: 20),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            s.crossDeviceSyncTitle,
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                        Chip(
+                          visualDensity: VisualDensity.compact,
+                          label: Text(
+                            settings.isMainDevice
+                                ? s.mainDeviceBadge
+                                : s.secondaryDeviceBadge,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          backgroundColor: settings.isMainDevice
+                              ? Colors.green.withValues(alpha: 0.18)
+                              : Colors.blue.withValues(alpha: 0.16),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      s.crossDeviceSyncSubtitle,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    if (settings.signedInPhone.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          '${s.phone}: ${settings.signedInPhone}'
+                          '${state.crossDeviceRoomInfo != null ? '  •  ${s.linkedDevicesLabel}: ${state.crossDeviceRoomInfo!.linkedDevices.length}' : ''}',
+                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                                fontWeight: FontWeight.w600,
+                              ),
+                        ),
+                      ),
+                    if (settings.lastCrossDeviceSyncAt.isNotEmpty)
+                      Text(
+                        '${s.lastSyncedLabel}: ${_formatIsoTimestamp(settings.lastCrossDeviceSyncAt)}',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(s.enableCrossDeviceSync),
+                      value: settings.crossDeviceSyncEnabled,
+                      onChanged: state.isSyncingCloud
+                          ? null
+                          : (v) async {
+                              try {
+                                final outcome =
+                                    await state.setCrossDeviceSyncEnabled(v);
+                                if (!context.mounted) return;
+                                if (v) {
+                                  setState(() {
+                                    _applySettingsToControllers(state.settings);
+                                  });
+                                  final msg = outcome.action == 'pulled'
+                                      ? s.t(
+                                          'ප්‍රධාන උපාංගයෙන් දත්ත Sync කරන ලදී!',
+                                          'Synced database from Main Device!')
+                                      : s.t(
+                                          'මෙම උපාංගය ප්‍රධාන උපාංගය ලෙස Sync විය!',
+                                          'Enabled as Main Device & synced!');
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(msg),
+                                      backgroundColor: Colors.green.shade700,
+                                    ),
+                                  );
+                                }
+                              } catch (e) {
+                                if (!context.mounted) return;
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text('$e'),
+                                    backgroundColor: Colors.red.shade700,
+                                  ),
+                                );
+                              }
+                            },
+                    ),
+                    if (state.crossDeviceRoomInfo != null &&
+                        state.crossDeviceRoomInfo!.linkedDevices.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          children: [
+                            for (final dev
+                                in state.crossDeviceRoomInfo!.linkedDevices)
+                              Chip(
+                                visualDensity: VisualDensity.compact,
+                                avatar: Icon(
+                                  dev.platform == 'windows'
+                                      ? Icons.computer
+                                      : Icons.phone_android,
+                                  size: 14,
+                                ),
+                                label: Text(
+                                  '${dev.platform.toUpperCase()}'
+                                  '${dev.deviceId.length > 6 ? ' (${dev.deviceId.substring(0, 6)})' : ''}'
+                                  '${dev.isMain ? ' ★' : ''}',
+                                  style: const TextStyle(fontSize: 11),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: FilledButton.tonalIcon(
+                            onPressed: state.isSyncingCloud ||
+                                    !settings.crossDeviceSyncEnabled
+                                ? null
+                                : () async {
+                                    try {
+                                      final outcome =
+                                          await state.syncCrossDeviceNow();
+                                      if (!context.mounted) return;
+                                      if (outcome.action == 'pulled') {
+                                        setState(() {
+                                          _applySettingsToControllers(
+                                              state.settings);
+                                        });
+                                      }
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(
+                                        SnackBar(
+                                          content: Text(
+                                            outcome.action == 'pulled'
+                                                ? s.t('අනෙක් උපාංගයෙන් නව දත්ත ලබාගන්නා ලදී',
+                                                    'Pulled latest database from other device')
+                                                : s.t('දත්ත සාර්ථකව Sync විය',
+                                                    'Cross-device database synced'),
+                                          ),
+                                          backgroundColor:
+                                              Colors.green.shade700,
+                                        ),
+                                      );
+                                    } catch (e) {
+                                      if (!context.mounted) return;
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(
+                                        SnackBar(
+                                          content: Text('$e'),
+                                          backgroundColor: Colors.red.shade700,
+                                        ),
+                                      );
+                                    }
+                                  },
+                            icon: const Icon(Icons.sync),
+                            label: Text(s.syncDevicesNow),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: state.isSyncingCloud
+                                ? null
+                                : () async {
+                                    final confirm = await showDialog<bool>(
+                                      context: context,
+                                      builder: (ctx) => AlertDialog(
+                                        title: Text(s.setAsMainDevice),
+                                        content: Text(
+                                          s.t(
+                                            'මෙම උපාංගය ප්‍රධාන උපාංගය (Main Device) ලෙස සකසා මෙහි දත්ත අනෙකුත් සම්බන්ධිත උපාංග වෙත Sync කරන්නද?',
+                                            'Set this device as the Main Device and push its database as the primary source for all devices signed in with ${settings.signedInPhone}?',
+                                          ),
+                                        ),
+                                        actions: [
+                                          TextButton(
+                                            onPressed: () =>
+                                                Navigator.pop(ctx, false),
+                                            child: Text(s.cancel),
+                                          ),
+                                          FilledButton(
+                                            onPressed: () =>
+                                                Navigator.pop(ctx, true),
+                                            child: Text(s.confirm),
+                                          ),
+                                        ],
+                                      ),
+                                    );
+                                    if (confirm != true) return;
+                                    try {
+                                      await state.setAsMainDevice();
+                                      if (!context.mounted) return;
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(
+                                        SnackBar(
+                                          content: Text(
+                                            s.t('මෙම උපාංගය ප්‍රධාන උපාංගය (Main Device) ලෙස සකසන ලදී!',
+                                                'This device is now set as the Main Device!'),
+                                          ),
+                                          backgroundColor:
+                                              Colors.green.shade700,
+                                        ),
+                                      );
+                                    } catch (e) {
+                                      if (!context.mounted) return;
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(
+                                        SnackBar(
+                                          content: Text('$e'),
+                                          backgroundColor: Colors.red.shade700,
+                                        ),
+                                      );
+                                    }
+                                  },
+                            icon: const Icon(Icons.star_outline),
+                            label: Text(s.setAsMainDevice),
+                          ),
+                        ),
+                      ],
+                    ),
+
+                    const Divider(height: 24),
+
                     // Google Drive Cloud Backup & Restore
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -2488,7 +2733,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const SizedBox(height: 16),
           Center(
             child: Text(
-              '${s.appTitle} • v1.1.4',
+              '${s.appTitle} • v1.1.4_patch_01',
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ),
