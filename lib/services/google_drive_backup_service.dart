@@ -199,10 +199,10 @@ class GoogleDriveBackupService {
         ..name = fileName
         ..mimeType = 'application/json'
         ..parents = <String>[folderId]
-        ..description = 'Fruit Wholesale POS v1.1.4_patch_01 Cloud Backup'
+        ..description = 'Fruit Wholesale POS v1.1.4_patch_02 Cloud Backup'
         ..appProperties = {
           'app': 'fruit_wholesale_pos',
-          'version': '1.1.4_patch_01',
+          'version': '1.1.4_patch_02',
           'folder': backupFolderName,
         };
 

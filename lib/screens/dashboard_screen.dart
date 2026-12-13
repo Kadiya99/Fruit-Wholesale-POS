@@ -3,10 +3,13 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/app_strings.dart';
+import '../models/fruit_catalog_item.dart';
 import '../models/sale.dart';
 import '../providers/app_state.dart';
 import '../services/app_update_service.dart';
+import '../services/database_service.dart';
 import '../services/receipt_renderer.dart';
+import '../widgets/license_gate.dart';
 import '../widgets/receipt_preview_dialog.dart';
 import '../widgets/shop_logo_avatar.dart';
 import '../widgets/update_dialog.dart';
@@ -73,6 +76,114 @@ class _DashboardScreenState extends State<DashboardScreen> {
       return _billSortAsc ? cmp : -cmp;
     });
     return list.take(limit).toList();
+  }
+
+  Future<void> _showKpiHistory(String metricKey) async {
+    final state = context.read<AppState>();
+    final s = state.strings;
+    final today = DateTime.now();
+    final summary = state.todaySummary;
+    final db = DatabaseService.instance;
+    final timeOnly = DateFormat('HH:mm');
+
+    String title = '';
+    final lines = <String>[];
+
+    if (metricKey == 'sales') {
+      title = s.todaySales;
+      final sales = await db.getSalesForDate(today);
+      for (final sl in sales) {
+        final cust = _displayBillCustomer(sl, s);
+        lines.add(
+          '${sl.invoiceNo} [${timeOnly.format(sl.createdAt)}] $cust (${sl.paymentMode.name.toUpperCase()}) = ${s.currency} ${_money.format(sl.totalAmount)}',
+        );
+      }
+      lines.add(
+        '${s.total}: ${s.currency} ${_money.format(summary?.totalSales ?? 0)} (${sales.length})',
+      );
+    } else if (metricKey == 'commission') {
+      title = s.todayCommission;
+      final rows = await db.getCommissionBreakdownForDate(today);
+      for (final r in rows) {
+        final fruit = FruitCatalogItem.resolveForLanguage(
+          (r['fruit_name'] ?? '').toString(),
+          state.settings.language,
+        );
+        final batch = (r['batch_code'] ?? '').toString();
+        final comm = ((r['commission_total'] as num?)?.toDouble() ?? 0.0);
+        lines.add('$fruit ($batch): ${s.currency} ${_money.format(comm)}');
+      }
+      lines.add(
+        '${s.total}: ${s.currency} ${_money.format(summary?.totalCommission ?? 0)}',
+      );
+    } else if (metricKey == 'cash') {
+      title = s.cashInHand;
+      lines.add(
+        '${s.cashSales}: + ${s.currency} ${_money.format((summary?.cashSales ?? 0) + (summary?.partialCashCollected ?? 0))}',
+      );
+      lines.add(
+        '${s.creditCollected}: + ${s.currency} ${_money.format(summary?.creditPaymentsCollected ?? 0)}',
+      );
+      lines.add(
+        '${s.todayReturns}: - ${s.currency} ${_money.format(summary?.cashRefunds ?? 0)}',
+      );
+      lines.add(
+        '${s.laborPaymentsToday}: - ${s.currency} ${_money.format(summary?.laborPaymentsTotal ?? 0)}',
+      );
+      lines.add(
+        '${s.cashInHand}: ${s.currency} ${_money.format(summary?.totalCashInHand ?? 0)}',
+      );
+    } else {
+      title = s.totalOutstanding;
+      final debtors = state.customers
+          .where((c) => c.outstandingBalance > 0.001)
+          .toList()
+        ..sort((a, b) => b.outstandingBalance.compareTo(a.outstandingBalance));
+      for (final c in debtors) {
+        lines.add(
+          '${c.displayLabel}${c.phone.isNotEmpty ? ' (${c.phone})' : ''}: ${s.currency} ${_money.format(c.outstandingBalance)}',
+        );
+      }
+      lines.add(
+        '${s.total}: ${s.currency} ${_money.format(state.totalCustomerOutstanding)} (${debtors.length})',
+      );
+    }
+
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('$title — ${s.briefHistory}'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: lines.isEmpty
+              ? Text(s.noData)
+              : ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 360),
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: lines.length,
+                    separatorBuilder: (_, __) => const Divider(height: 10),
+                    itemBuilder: (_, i) => Text(
+                      lines[i],
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: i == lines.length - 1
+                            ? FontWeight.bold
+                            : FontWeight.normal,
+                      ),
+                    ),
+                  ),
+                ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(s.close),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -277,17 +388,30 @@ class _DashboardScreenState extends State<DashboardScreen> {
         ),
         actions: [
           IconButton(
-            tooltip: !settings.darkMode
-                ? s.nightMode
-                : (!settings.amoledMode ? s.amoledMode : s.dayMode),
+            tooltip: !state.isFullAccess
+                ? s.fullAccessRequiredTitle
+                : (!settings.darkMode
+                    ? s.nightMode
+                    : (!settings.amoledMode ? s.amoledMode : s.dayMode)),
             icon: Icon(
-              !settings.darkMode
-                  ? Icons.dark_mode_outlined
-                  : (settings.amoledMode
-                      ? Icons.contrast
-                      : Icons.light_mode_outlined),
+              !state.isFullAccess
+                  ? Icons.lock_outline
+                  : (!settings.darkMode
+                      ? Icons.dark_mode_outlined
+                      : (settings.amoledMode
+                          ? Icons.contrast
+                          : Icons.light_mode_outlined)),
             ),
-            onPressed: () => state.toggleDarkMode(),
+            onPressed: () {
+              if (!state.isFullAccess) {
+                showFullAccessRequiredDialog(
+                  context,
+                  featureName: s.themeModeTitle,
+                );
+                return;
+              }
+              state.toggleDarkMode();
+            },
           ),
           if (state.isFullAccess && settings.appLockEnabled)
             IconButton(
@@ -335,6 +459,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           '${s.currency} ${_money.format(today?.totalSales ?? 0)}',
                       icon: Icons.point_of_sale,
                       color: Colors.teal,
+                      onTap: () => _showKpiHistory('sales'),
                     ),
                     _KpiCard(
                       label: s.todayCommission,
@@ -342,6 +467,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           '${s.currency} ${_money.format(today?.totalCommission ?? 0)}',
                       icon: Icons.percent,
                       color: Colors.green.shade700,
+                      onTap: () => _showKpiHistory('commission'),
                     ),
                     _KpiCard(
                       label: s.cashInHand,
@@ -349,6 +475,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           '${s.currency} ${_money.format(today?.totalCashInHand ?? 0)}',
                       icon: Icons.payments_outlined,
                       color: Colors.blue.shade700,
+                      onTap: () => _showKpiHistory('cash'),
                     ),
                     _KpiCard(
                       label: s.totalOutstanding,
@@ -356,6 +483,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           '${s.currency} ${_money.format(state.totalCustomerOutstanding)}',
                       icon: Icons.account_balance_wallet_outlined,
                       color: Colors.orange.shade800,
+                      onTap: () => _showKpiHistory('outstanding'),
                     ),
                   ],
                 );
@@ -377,37 +505,61 @@ class _DashboardScreenState extends State<DashboardScreen> {
               spacing: 10,
               runSpacing: 10,
               children: [
-                FilledButton.icon(
-                  onPressed: () => widget.onNavigateTab(1),
-                  icon: const Icon(Icons.add_shopping_cart),
-                  label: Text(s.newSale),
-                ),
-                FilledButton.tonalIcon(
-                  onPressed: () => widget.onNavigateTab(2),
-                  icon: const Icon(Icons.inventory_2_outlined),
-                  label: Text('${s.stockIn} (${state.availableBatches.length})'),
-                ),
-                FilledButton.tonalIcon(
-                  onPressed: () => widget.onNavigateTab(3),
-                  icon: const Icon(Icons.credit_card_outlined),
-                  label: Text(s.settleCredit),
-                ),
-                FilledButton.tonalIcon(
-                  onPressed: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(builder: (_) => const ReturnsScreen()),
-                    );
-                  },
-                  icon: const Icon(Icons.assignment_return_outlined),
-                  label: Text(s.returnItem),
-                ),
-                OutlinedButton.icon(
-                  onPressed: () => widget.onNavigateTab(4),
-                  icon: Icon(
-                    state.isFreeTier ? Icons.lock_outline : Icons.bar_chart,
+                if (settings.quickActions.contains('new_sale'))
+                  FilledButton.icon(
+                    onPressed: () => widget.onNavigateTab(1),
+                    icon: const Icon(Icons.add_shopping_cart),
+                    label: Text(s.newSale),
                   ),
-                  label: Text(s.navReports),
-                ),
+                if (settings.quickActions.contains('stock_in'))
+                  FilledButton.tonalIcon(
+                    onPressed: () => widget.onNavigateTab(2),
+                    icon: const Icon(Icons.inventory_2_outlined),
+                    label: Text('${s.stockIn} (${state.availableBatches.length})'),
+                  ),
+                if (settings.quickActions.contains('settle_credit'))
+                  FilledButton.tonalIcon(
+                    onPressed: () => widget.onNavigateTab(3),
+                    icon: const Icon(Icons.credit_card_outlined),
+                    label: Text(s.settleCredit),
+                  ),
+                if (settings.quickActions.contains('vendor_settlement'))
+                  FilledButton.tonalIcon(
+                    onPressed: () {
+                      if (!state.isFullAccess) {
+                        showFullAccessRequiredDialog(
+                          context,
+                          featureName: s.vendorSettlement,
+                        );
+                        return;
+                      }
+                      widget.onNavigateTab(2);
+                    },
+                    icon: Icon(
+                      state.isFreeTier
+                          ? Icons.lock_outline
+                          : Icons.handshake_outlined,
+                    ),
+                    label: Text(s.vendorSettlement),
+                  ),
+                if (settings.quickActions.contains('return_item'))
+                  FilledButton.tonalIcon(
+                    onPressed: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(builder: (_) => const ReturnsScreen()),
+                      );
+                    },
+                    icon: const Icon(Icons.assignment_return_outlined),
+                    label: Text(s.returnItem),
+                  ),
+                if (settings.quickActions.contains('reports'))
+                  OutlinedButton.icon(
+                    onPressed: () => widget.onNavigateTab(4),
+                    icon: Icon(
+                      state.isFreeTier ? Icons.lock_outline : Icons.bar_chart,
+                    ),
+                    label: Text(s.navReports),
+                  ),
               ],
             ),
 
@@ -570,49 +722,55 @@ class _KpiCard extends StatelessWidget {
   final String value;
   final IconData icon;
   final Color color;
+  final VoidCallback? onTap;
 
   const _KpiCard({
     required this.label,
     required this.value,
     required this.icon,
     required this.color,
+    this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
     return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Row(
-              children: [
-                Icon(icon, color: color, size: 20),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.labelMedium,
-                  ),
-                ),
-              ],
-            ),
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Text(
-                value,
-                style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.bold,
-                      color: color,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
+                children: [
+                  Icon(icon, color: color, size: 20),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.labelMedium,
                     ),
+                  ),
+                ],
               ),
-            ),
-          ],
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  value,
+                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.bold,
+                        color: color,
+                      ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

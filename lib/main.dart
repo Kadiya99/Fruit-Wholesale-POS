@@ -97,11 +97,14 @@ class _FruitWholesalePosAppState extends State<FruitWholesalePosApp>
       home = const _HomeShell();
     }
 
-    final seedColor = Color(state.settings.themeColorValue);
+    final isFull = state.isFullAccess;
+    final seedColor =
+        isFull ? Color(state.settings.themeColorValue) : const Color(0xFF1B7F4B);
+    final btnRadius = isFull
+        ? state.settings.buttonRadius.toDouble().clamp(0.0, 28.0)
+        : 10.0;
     final btnShape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(
-        state.settings.buttonRadius.toDouble().clamp(0.0, 28.0),
-      ),
+      borderRadius: BorderRadius.circular(btnRadius),
     );
 
     ThemeData buildAppTheme(Brightness brightness, {bool amoled = false}) {
@@ -195,11 +198,13 @@ class _FruitWholesalePosAppState extends State<FruitWholesalePosApp>
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
-      themeMode: state.settings.darkMode ? ThemeMode.dark : ThemeMode.light,
+      themeMode: (isFull && state.settings.darkMode)
+          ? ThemeMode.dark
+          : ThemeMode.light,
       theme: buildAppTheme(Brightness.light),
       darkTheme: buildAppTheme(
         Brightness.dark,
-        amoled: state.settings.amoledMode,
+        amoled: isFull && state.settings.amoledMode,
       ),
       home: home,
     );

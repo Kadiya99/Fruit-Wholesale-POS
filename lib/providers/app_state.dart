@@ -111,7 +111,7 @@ class AppState extends ChangeNotifier {
     final fbReady = await FirebaseSyncService.ensureInitialized();
     AppLogService.instance.info(
       'System',
-      'App started (v1.1.4_patch_01)',
+      'App started (v1.1.4_patch_02)',
       details:
           'DeviceID: $_deviceId | Plan: ${isFullAccess ? 'Full Access' : 'Free Tier'} | Firebase: ${fbReady ? (firebaseProjectId ?? 'Connected') : 'Not configured'}${_appSignatureSha1.isNotEmpty ? ' | SHA-1: $_appSignatureSha1' : ''}',
     );
@@ -178,6 +178,10 @@ class AppState extends ChangeNotifier {
       autoRefreshSeconds: 0,
       appLockEnabled: false,
       crossDeviceSyncEnabled: false,
+      darkMode: false,
+      amoledMode: false,
+      themeColorHex: '#1B7F4B',
+      buttonRadius: 10,
     );
     _isLocked = false;
     _recomputeLicense();
@@ -840,6 +844,10 @@ class AppState extends ChangeNotifier {
         appLockEnabled: false,
         firebaseAutoSyncEnabled: false,
         crossDeviceSyncEnabled: false,
+        darkMode: false,
+        amoledMode: false,
+        themeColorHex: '#1B7F4B',
+        buttonRadius: 10,
       );
     }
     _settings = effective;
@@ -861,8 +869,9 @@ class AppState extends ChangeNotifier {
     await updateSettings(_settings.copyWith(language: nextLang));
   }
 
-  /// Cycles Day -> Dark -> AMOLED -> Day.
+  /// Cycles Day -> Dark -> AMOLED -> Day (Full Access Only).
   Future<void> toggleDarkMode() async {
+    if (!isFullAccess) return;
     if (!_settings.darkMode) {
       await updateSettings(_settings.copyWith(darkMode: true, amoledMode: false));
     } else if (!_settings.amoledMode) {
@@ -984,12 +993,16 @@ class AppState extends ChangeNotifier {
     _triggerBackgroundFirebaseSync();
   }
 
+  Future<List<SaleItem>> getUnsettledSaleItemsForVendor(int vendorId) =>
+      _db.getUnsettledSaleItemsForVendor(vendorId);
+
   Future<VendorSettlement> settleVendor({
     required Vendor vendor,
     FruitBatch? batch,
     required double laborCharge,
     required double transportCharge,
     String notes = '',
+    List<SaleItem>? editedItems,
   }) async {
     if (!isFullAccess) {
       throw StateError('Vendor Settlement requires Full Access.');
@@ -1000,6 +1013,7 @@ class AppState extends ChangeNotifier {
       laborCharge: laborCharge,
       transportCharge: transportCharge,
       notes: notes,
+      editedItems: editedItems,
     );
     await refreshAll();
     _triggerBackgroundFirebaseSync();

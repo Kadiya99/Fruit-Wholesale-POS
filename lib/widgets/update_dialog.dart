@@ -217,6 +217,18 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
         ),
       ),
       actions: [
+        TextButton.icon(
+          onPressed: _downloading
+              ? null
+              : () {
+                  final url = _release?.htmlUrl.isNotEmpty == true
+                      ? _release!.htmlUrl
+                      : 'https://github.com/${AppUpdateService.githubRepo}/releases';
+                  AppUpdateService.openReleasePage(url);
+                },
+          icon: const Icon(Icons.open_in_new, size: 16),
+          label: Text(s.openGitHubReleases),
+        ),
         TextButton(
           onPressed: _downloading ? null : () => Navigator.pop(context),
           child: Text(s.close),

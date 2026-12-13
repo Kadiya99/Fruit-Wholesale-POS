@@ -48,6 +48,7 @@ class SettingsService {
   static const _kCrossDeviceSync = 'cross_device_sync_enabled';
   static const _kIsMainDevice = 'is_main_device';
   static const _kLastCrossDeviceSyncAt = 'last_cross_device_sync_at';
+  static const _kQuickActions = 'quick_actions';
   static const _kAutoRefreshSeconds = 'auto_refresh_seconds';
   static const _kSetupCompleted = 'setup_completed';
   static const _kSignedInPhone = 'signed_in_phone';
@@ -131,6 +132,8 @@ class SettingsService {
       crossDeviceSyncEnabled: prefs.getBool(_kCrossDeviceSync) ?? false,
       isMainDevice: prefs.getBool(_kIsMainDevice) ?? true,
       lastCrossDeviceSyncAt: prefs.getString(_kLastCrossDeviceSyncAt) ?? '',
+      quickActions: prefs.getStringList(_kQuickActions) ??
+          ShopSettings.defaultQuickActions,
       autoRefreshSeconds: prefs.getInt(_kAutoRefreshSeconds) ?? 0,
       setupCompleted: setupCompleted,
       signedInPhone: prefs.getString(_kSignedInPhone) ?? '',
@@ -201,6 +204,7 @@ class SettingsService {
       _kLastCrossDeviceSyncAt,
       settings.lastCrossDeviceSyncAt,
     );
+    await prefs.setStringList(_kQuickActions, settings.quickActions);
     await prefs.setInt(_kAutoRefreshSeconds, settings.autoRefreshSeconds);
     await prefs.setBool(_kSetupCompleted, settings.setupCompleted);
     await prefs.setString(_kSignedInPhone, settings.signedInPhone);

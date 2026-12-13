@@ -3,6 +3,8 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../models/fruit_batch.dart';
+import '../models/fruit_catalog_item.dart';
+import '../models/sale.dart';
 import '../models/vendor.dart';
 import '../models/vendor_settlement.dart';
 import '../providers/app_state.dart';
@@ -704,6 +706,30 @@ class _VendorsScreenState extends State<VendorsScreen>
       return;
     }
 
+    final unsettledItems =
+        await state.getUnsettledSaleItemsForVendor(summary.vendor.id!);
+    if (!mounted) return;
+
+    bool isEditMode = false;
+    final commPct = state.settings.commissionPercent;
+    final qtyCtrls = unsettledItems
+        .map((it) => TextEditingController(
+              text: it.pricedByBox
+                  ? it.crates.toString()
+                  : it.weightKg.toStringAsFixed(1),
+            ))
+        .toList();
+    final priceCtrls = unsettledItems
+        .map((it) => TextEditingController(
+              text: it.unitPrice.toStringAsFixed(2),
+            ))
+        .toList();
+    final commCtrls = unsettledItems
+        .map((it) => TextEditingController(
+              text: it.commissionAmount.toStringAsFixed(2),
+            ))
+        .toList();
+
     final laborCtrl = TextEditingController(text: '0');
     final transportCtrl = TextEditingController(text: '0');
     final notesCtrl = TextEditingController();
@@ -714,8 +740,26 @@ class _VendorsScreenState extends State<VendorsScreen>
         builder: (ctx, setModalState) {
           final labor = double.tryParse(laborCtrl.text.trim()) ?? 0.0;
           final transport = double.tryParse(transportCtrl.text.trim()) ?? 0.0;
-          final net = (summary.unsettledPayable - labor - transport)
-              .clamp(0.0, double.infinity);
+
+          double effGross = summary.unsettledGrossSales;
+          double effComm = summary.unsettledCommission;
+          double effShare = summary.unsettledPayable;
+          if (isEditMode && unsettledItems.isNotEmpty) {
+            effGross = 0.0;
+            effComm = 0.0;
+            for (int i = 0; i < unsettledItems.length; i++) {
+              final q = (double.tryParse(qtyCtrls[i].text.trim()) ?? 0.0)
+                  .clamp(0.0, double.infinity);
+              final p = (double.tryParse(priceCtrls[i].text.trim()) ?? 0.0)
+                  .clamp(0.0, double.infinity);
+              final c = (double.tryParse(commCtrls[i].text.trim()) ?? 0.0)
+                  .clamp(0.0, double.infinity);
+              effGross += q * p;
+              effComm += c;
+            }
+            effShare = (effGross - effComm).clamp(0.0, double.infinity);
+          }
+          final net = (effShare - labor - transport).clamp(0.0, double.infinity);
 
           return AlertDialog(
             title: Text(
@@ -725,21 +769,128 @@ class _VendorsScreenState extends State<VendorsScreen>
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  SegmentedButton<bool>(
+                    segments: [
+                      ButtonSegment(
+                        value: false,
+                        label: Text(s.keepCurrent),
+                        icon: const Icon(Icons.lock_clock_outlined, size: 16),
+                      ),
+                      ButtonSegment(
+                        value: true,
+                        label: Text(s.editSettlement),
+                        icon: const Icon(Icons.edit_outlined, size: 16),
+                      ),
+                    ],
+                    selected: {isEditMode},
+                    onSelectionChanged: (sel) {
+                      setModalState(() => isEditMode = sel.first);
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  if (isEditMode && unsettledItems.isNotEmpty) ...[
+                    for (int i = 0; i < unsettledItems.length; i++)
+                      Card(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        child: Padding(
+                          padding: const EdgeInsets.all(8),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '${FruitCatalogItem.resolveForLanguage(unsettledItems[i].fruitName, state.settings.language)} (${unsettledItems[i].batchCode})',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 13,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: TextField(
+                                      controller: qtyCtrls[i],
+                                      keyboardType: const TextInputType
+                                          .numberWithOptions(decimal: true),
+                                      decoration: InputDecoration(
+                                        labelText: unsettledItems[i].pricedByBox
+                                            ? s.unitBoxes
+                                            : '${s.quantityLabel} (Kg)',
+                                        isDense: true,
+                                        border: const OutlineInputBorder(),
+                                      ),
+                                      onChanged: (_) {
+                                        final q = double.tryParse(
+                                                qtyCtrls[i].text.trim()) ??
+                                            0.0;
+                                        final p = double.tryParse(
+                                                priceCtrls[i].text.trim()) ??
+                                            0.0;
+                                        commCtrls[i].text =
+                                            ((q * p) * commPct / 100.0)
+                                                .toStringAsFixed(2);
+                                        setModalState(() {});
+                                      },
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Expanded(
+                                    child: TextField(
+                                      controller: priceCtrls[i],
+                                      keyboardType: const TextInputType
+                                          .numberWithOptions(decimal: true),
+                                      decoration: InputDecoration(
+                                        labelText: s.stockPriceLabel,
+                                        isDense: true,
+                                        border: const OutlineInputBorder(),
+                                      ),
+                                      onChanged: (_) {
+                                        final q = double.tryParse(
+                                                qtyCtrls[i].text.trim()) ??
+                                            0.0;
+                                        final p = double.tryParse(
+                                                priceCtrls[i].text.trim()) ??
+                                            0.0;
+                                        commCtrls[i].text =
+                                            ((q * p) * commPct / 100.0)
+                                                .toStringAsFixed(2);
+                                        setModalState(() {});
+                                      },
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              TextField(
+                                controller: commCtrls[i],
+                                keyboardType:
+                                    const TextInputType.numberWithOptions(
+                                        decimal: true),
+                                decoration: InputDecoration(
+                                  labelText: s.commissionPriceLabel,
+                                  isDense: true,
+                                  border: const OutlineInputBorder(),
+                                ),
+                                onChanged: (_) => setModalState(() {}),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    const Divider(),
+                  ],
                   _SettlementRow(
                     label: s.grossSales,
-                    value:
-                        '${s.currency} ${_money.format(summary.unsettledGrossSales)}',
+                    value: '${s.currency} ${_money.format(effGross)}',
                   ),
                   _SettlementRow(
                     label: s.rcCommission,
-                    value:
-                        '- ${s.currency} ${_money.format(summary.unsettledCommission)}',
+                    value: '- ${s.currency} ${_money.format(effComm)}',
                     color: Colors.red.shade700,
                   ),
                   _SettlementRow(
                     label: s.vendorPayable90,
-                    value:
-                        '${s.currency} ${_money.format(summary.unsettledPayable)}',
+                    value: '${s.currency} ${_money.format(effShare)}',
                     bold: true,
                   ),
                   const Divider(),
@@ -788,11 +939,48 @@ class _VendorsScreenState extends State<VendorsScreen>
                 icon: const Icon(Icons.check_circle_outline),
                 label: Text(s.confirm),
                 onPressed: () async {
+                  List<SaleItem>? editedPayload;
+                  if (isEditMode && unsettledItems.isNotEmpty) {
+                    editedPayload = [];
+                    for (int i = 0; i < unsettledItems.length; i++) {
+                      final orig = unsettledItems[i];
+                      final q =
+                          (double.tryParse(qtyCtrls[i].text.trim()) ?? 0.0)
+                              .clamp(0.0, double.infinity);
+                      final p =
+                          (double.tryParse(priceCtrls[i].text.trim()) ?? 0.0)
+                              .clamp(0.0, double.infinity);
+                      final line = double.parse((q * p).toStringAsFixed(2));
+                      final c = double.parse(
+                          ((double.tryParse(commCtrls[i].text.trim()) ?? 0.0)
+                                  .clamp(0.0, line))
+                              .toStringAsFixed(2));
+                      final vAmt =
+                          double.parse((line - c).clamp(0.0, line).toStringAsFixed(2));
+                      editedPayload.add(SaleItem(
+                        id: orig.id,
+                        saleId: orig.saleId,
+                        batchId: orig.batchId,
+                        batchCode: orig.batchCode,
+                        vendorId: orig.vendorId,
+                        vendorName: orig.vendorName,
+                        fruitName: orig.fruitName,
+                        weightKg: orig.pricedByBox ? orig.weightKg : q,
+                        crates: orig.pricedByBox ? q.round() : orig.crates,
+                        pricedByBox: orig.pricedByBox,
+                        unitPrice: p,
+                        lineTotal: line,
+                        commissionAmount: c,
+                        vendorAmount: vAmt,
+                      ));
+                    }
+                  }
                   final result = await state.settleVendor(
                     vendor: summary.vendor,
                     laborCharge: labor,
                     transportCharge: transport,
                     notes: notesCtrl.text.trim(),
+                    editedItems: editedPayload,
                   );
                   if (ctx.mounted) Navigator.pop(ctx, result);
                 },

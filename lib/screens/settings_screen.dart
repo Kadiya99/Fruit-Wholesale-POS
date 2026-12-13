@@ -1175,55 +1175,208 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
           const SizedBox(height: 12),
 
-          // Day / Night Mode & Language
+          // Themes (Day / Dark / AMOLED + Theme Colors + Button Shape) — Full Access Only
+          if (!isFull)
+            LockedFeatureCard(
+              title: '${s.themeModeTitle} & ${s.themeCustomization}',
+              icon: Icons.palette_outlined,
+            )
+          else
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      s.themeModeTitle,
+                      style: Theme.of(context)
+                          .textTheme
+                          .titleMedium
+                          ?.copyWith(fontWeight: FontWeight.bold),
+                    ),
+                    const SizedBox(height: 10),
+                    SegmentedButton<String>(
+                      segments: [
+                        ButtonSegment(
+                          value: 'day',
+                          label: Text(s.dayMode),
+                          icon: const Icon(Icons.light_mode_outlined, size: 16),
+                        ),
+                        ButtonSegment(
+                          value: 'dark',
+                          label: Text(s.nightMode),
+                          icon: const Icon(Icons.dark_mode_outlined, size: 16),
+                        ),
+                        ButtonSegment(
+                          value: 'amoled',
+                          label: Text(s.amoledMode),
+                          icon: const Icon(Icons.contrast, size: 16),
+                        ),
+                      ],
+                      selected: {
+                        !settings.darkMode
+                            ? 'day'
+                            : (settings.amoledMode ? 'amoled' : 'dark')
+                      },
+                      onSelectionChanged: (sel) {
+                        final mode = sel.first;
+                        state.updateSettings(
+                          settings.copyWith(
+                            darkMode: mode != 'day',
+                            amoledMode: mode == 'amoled',
+                          ),
+                        );
+                      },
+                    ),
+                    const Divider(height: 24),
+                    Text(
+                      s.themeCustomization,
+                      style: Theme.of(context)
+                          .textTheme
+                          .titleMedium
+                          ?.copyWith(fontWeight: FontWeight.bold),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      s.themeColorLabel,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 10,
+                      children: [
+                        for (final preset in _themePresets)
+                          GestureDetector(
+                            onTap: () {
+                              setState(() {
+                                _themeColorHex = preset.$1;
+                                _customHexCtrl.text = preset.$1;
+                              });
+                              state.updateSettings(
+                                settings.copyWith(themeColorHex: preset.$1),
+                              );
+                            },
+                            child: Tooltip(
+                              message: preset.$2,
+                              child: Container(
+                                width: 36,
+                                height: 36,
+                                decoration: BoxDecoration(
+                                  color: Color(
+                                    int.parse(
+                                      'FF${preset.$1.replaceAll('#', '')}',
+                                      radix: 16,
+                                    ),
+                                  ),
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: _themeColorHex.toUpperCase() ==
+                                            preset.$1.toUpperCase()
+                                        ? Theme.of(context).colorScheme.onSurface
+                                        : Colors.transparent,
+                                    width: 2.5,
+                                  ),
+                                ),
+                                child: _themeColorHex.toUpperCase() ==
+                                        preset.$1.toUpperCase()
+                                    ? const Icon(
+                                        Icons.check,
+                                        size: 18,
+                                        color: Colors.white,
+                                      )
+                                    : null,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _customHexCtrl,
+                            decoration: InputDecoration(
+                              labelText: s.customHexColor,
+                              hintText: '#1B7F4B',
+                              isDense: true,
+                              border: const OutlineInputBorder(),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        FilledButton.tonal(
+                          onPressed: () {
+                            final raw = _customHexCtrl.text
+                                .trim()
+                                .replaceAll('#', '')
+                                .toUpperCase();
+                            if (raw.length == 6 &&
+                                int.tryParse('FF$raw', radix: 16) != null) {
+                              final formatted = '#$raw';
+                              setState(() {
+                                _themeColorHex = formatted;
+                                _customHexCtrl.text = formatted;
+                              });
+                              state.updateSettings(
+                                settings.copyWith(themeColorHex: formatted),
+                              );
+                            } else {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    s.t('වලංගු Hex වර්ණ කේතයක් යොදන්න (උදා: #1B7F4B)',
+                                        'Enter a valid 6-digit hex color (e.g. #1B7F4B)'),
+                                  ),
+                                ),
+                              );
+                            }
+                          },
+                          child: Text(s.t('යොදන්න', 'Apply')),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    Text(
+                      s.buttonShapeLabel,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    const SizedBox(height: 6),
+                    SegmentedButton<int>(
+                      segments: [
+                        ButtonSegment(value: 2, label: Text(s.shapeSquare)),
+                        ButtonSegment(value: 10, label: Text(s.shapeSoft)),
+                        ButtonSegment(value: 16, label: Text(s.shapeRounded)),
+                        ButtonSegment(value: 24, label: Text(s.shapePill)),
+                      ],
+                      selected: {
+                        const [2, 10, 16, 24].contains(_buttonRadius)
+                            ? _buttonRadius
+                            : 10
+                      },
+                      onSelectionChanged: (sel) {
+                        setState(() => _buttonRadius = sel.first);
+                        state.updateSettings(
+                          settings.copyWith(buttonRadius: sel.first),
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
+          const SizedBox(height: 12),
+
+          // Language, Recent Bills Limit & Quick Actions Edit Mode
           Card(
             child: Padding(
               padding: const EdgeInsets.all(14),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    s.themeModeTitle,
-                    style: Theme.of(context)
-                        .textTheme
-                        .titleMedium
-                        ?.copyWith(fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 10),
-                  SegmentedButton<String>(
-                    segments: [
-                      ButtonSegment(
-                        value: 'day',
-                        label: Text(s.dayMode),
-                        icon: const Icon(Icons.light_mode_outlined, size: 16),
-                      ),
-                      ButtonSegment(
-                        value: 'dark',
-                        label: Text(s.nightMode),
-                        icon: const Icon(Icons.dark_mode_outlined, size: 16),
-                      ),
-                      ButtonSegment(
-                        value: 'amoled',
-                        label: Text(s.amoledMode),
-                        icon: const Icon(Icons.contrast, size: 16),
-                      ),
-                    ],
-                    selected: {
-                      !settings.darkMode
-                          ? 'day'
-                          : (settings.amoledMode ? 'amoled' : 'dark')
-                    },
-                    onSelectionChanged: (sel) {
-                      final mode = sel.first;
-                      state.updateSettings(
-                        settings.copyWith(
-                          darkMode: mode != 'day',
-                          amoledMode: mode == 'amoled',
-                        ),
-                      );
-                    },
-                  ),
-                  const Divider(height: 24),
                   Text(
                     s.languageSetting,
                     style: Theme.of(context)
@@ -1252,140 +1405,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                   const Divider(height: 24),
                   Text(
-                    s.themeCustomization,
-                    style: Theme.of(context)
-                        .textTheme
-                        .titleMedium
-                        ?.copyWith(fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    s.themeColorLabel,
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 10,
-                    children: [
-                      for (final preset in _themePresets)
-                        GestureDetector(
-                          onTap: () {
-                            setState(() {
-                              _themeColorHex = preset.$1;
-                              _customHexCtrl.text = preset.$1;
-                            });
-                            state.updateSettings(
-                              settings.copyWith(themeColorHex: preset.$1),
-                            );
-                          },
-                          child: Tooltip(
-                            message: preset.$2,
-                            child: Container(
-                              width: 36,
-                              height: 36,
-                              decoration: BoxDecoration(
-                                color: Color(
-                                  int.parse(
-                                    'FF${preset.$1.replaceAll('#', '')}',
-                                    radix: 16,
-                                  ),
-                                ),
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                  color: _themeColorHex.toUpperCase() ==
-                                          preset.$1.toUpperCase()
-                                      ? Theme.of(context).colorScheme.onSurface
-                                      : Colors.transparent,
-                                  width: 2.5,
-                                ),
-                              ),
-                              child: _themeColorHex.toUpperCase() ==
-                                      preset.$1.toUpperCase()
-                                  ? const Icon(
-                                      Icons.check,
-                                      size: 18,
-                                      color: Colors.white,
-                                    )
-                                  : null,
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: _customHexCtrl,
-                          decoration: InputDecoration(
-                            labelText: s.customHexColor,
-                            hintText: '#1B7F4B',
-                            isDense: true,
-                            border: const OutlineInputBorder(),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      FilledButton.tonal(
-                        onPressed: () {
-                          final raw = _customHexCtrl.text
-                              .trim()
-                              .replaceAll('#', '')
-                              .toUpperCase();
-                          if (raw.length == 6 &&
-                              int.tryParse('FF$raw', radix: 16) != null) {
-                            final formatted = '#$raw';
-                            setState(() {
-                              _themeColorHex = formatted;
-                              _customHexCtrl.text = formatted;
-                            });
-                            state.updateSettings(
-                              settings.copyWith(themeColorHex: formatted),
-                            );
-                          } else {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  s.t('වලංගු Hex වර්ණ කේතයක් යොදන්න (උදා: #1B7F4B)',
-                                      'Enter a valid 6-digit hex color (e.g. #1B7F4B)'),
-                                ),
-                              ),
-                            );
-                          }
-                        },
-                        child: Text(s.t('යොදන්න', 'Apply')),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  Text(
-                    s.buttonShapeLabel,
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                  const SizedBox(height: 6),
-                  SegmentedButton<int>(
-                    segments: [
-                      ButtonSegment(value: 2, label: Text(s.shapeSquare)),
-                      ButtonSegment(value: 10, label: Text(s.shapeSoft)),
-                      ButtonSegment(value: 16, label: Text(s.shapeRounded)),
-                      ButtonSegment(value: 24, label: Text(s.shapePill)),
-                    ],
-                    selected: {
-                      const [2, 10, 16, 24].contains(_buttonRadius)
-                          ? _buttonRadius
-                          : 10
-                    },
-                    onSelectionChanged: (sel) {
-                      setState(() => _buttonRadius = sel.first);
-                      state.updateSettings(
-                        settings.copyWith(buttonRadius: sel.first),
-                      );
-                    },
-                  ),
-                  const Divider(height: 24),
-                  Text(
                     s.recentBillsLimitTitle,
                     style: Theme.of(context)
                         .textTheme
@@ -1408,6 +1427,49 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         settings.copyWith(recentBillsLimit: sel.first),
                       );
                     },
+                  ),
+                  const Divider(height: 24),
+                  Text(
+                    s.quickActionsEditTitle,
+                    style: Theme.of(context)
+                        .textTheme
+                        .titleMedium
+                        ?.copyWith(fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    s.quickActionsEditHint,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      for (final qa in [
+                        ('new_sale', s.newSale),
+                        ('stock_in', s.stockIn),
+                        ('settle_credit', s.settleCredit),
+                        ('vendor_settlement', s.vendorSettlement),
+                        ('return_item', s.returnItem),
+                        ('reports', s.navReports),
+                      ])
+                        FilterChip(
+                          label: Text(qa.$2),
+                          selected: settings.quickActions.contains(qa.$1),
+                          onSelected: (checked) {
+                            final next = List<String>.from(settings.quickActions);
+                            if (checked) {
+                              if (!next.contains(qa.$1)) next.add(qa.$1);
+                            } else {
+                              next.remove(qa.$1);
+                            }
+                            state.updateSettings(
+                              settings.copyWith(quickActions: next),
+                            );
+                          },
+                        ),
+                    ],
                   ),
                 ],
               ),
@@ -2733,7 +2795,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const SizedBox(height: 16),
           Center(
             child: Text(
-              '${s.appTitle} • v1.1.4_patch_01',
+              '${s.appTitle} • v1.1.4_patch_02',
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ),

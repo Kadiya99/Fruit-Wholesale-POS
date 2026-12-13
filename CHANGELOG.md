@@ -4,6 +4,24 @@ All notable changes to **Fruit Wholesale POS (Android)** are documented in this 
 
 ---
 
+## [v1.1.4_patch_02] — 2026-12-13 (Build `1.1.4+8`)
+
+### ✨ New Features & Improvements
+- **New Official App Logo**: Replaced the default launcher icon (`mipmap-mdpi` through `mipmap-xxxhdpi` + round icons) and default in-app logo with the new **Fruit POS Wholesale System** logo.
+- **Vendor Settlement Editing (`Keep Current` or `Edit`)**:
+  - When settling a vendor account, choose **Keep Current** or switch to **Edit** to adjust **Stock (Kg/Boxes)**, **Stock Price (Rs.)**, and **Commission (Rs.)** per item with live recalculation of Gross Sales, Vendor Share, and Net Payable.
+- **Clickable Dashboard Tiles (Brief History)**:
+  - Tap **Today's Sales**, **Today's Commission**, **Cash in Hand**, or **Total Credit Outstanding** on the Dashboard to inspect a detailed brief history popup.
+- **Vendor Settlement Quick Action + Quick Actions Edit Mode**:
+  - Added **Vendor Settlement** button to Dashboard **Quick Actions**.
+  - Added **Customize Dashboard Quick Actions** in **Settings** to toggle which Quick Action buttons appear on the Dashboard.
+- **GitHub Releases Link in Check for Updates**:
+  - Added an **Open GitHub Releases** button directly inside the **Check for Updates** dialog.
+- **Themes Exclusive to Full Access**:
+  - All Theme options (**Day / Dark / AMOLED**, **Theme Colors**, and **Button Shapes**) are now strictly gated to **Full Access** users.
+
+---
+
 ## [v1.1.4_patch_01] — 2026-12-13 (Build `1.1.4+7`)
 
 ### ✨ New Features

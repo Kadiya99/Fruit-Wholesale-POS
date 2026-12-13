@@ -385,4 +385,14 @@ class AppStrings {
   String get setAsMainDevice => t('ප්‍රධාන උපාංගය ලෙස සකසන්න', 'Set as Main Device');
   String get syncDevicesNow => t('උපාංග දැන් Sync කරන්න', 'Sync Devices Now');
   String get linkedDevicesLabel => t('සම්බන්ධිත උපාංග', 'Linked Devices');
+
+  // v1.1.4_patch_02 Settlement Edit, GitHub Release Link, Quick Actions Edit & Themes Pro Gate
+  String get keepCurrent => t('පවතින අගයන් තබන්න', 'Keep Current');
+  String get editSettlement => t('සංස්කරණය කරන්න', 'Edit');
+  String get openGitHubReleases => t('GitHub Releases පිටුව', 'Open GitHub Releases');
+  String get quickActionsEditTitle => t('ක්ෂණික ක්‍රියා සංස්කරණය (Quick Actions)', 'Customize Dashboard Quick Actions');
+  String get quickActionsEditHint => t('මුල් පිටුවේ පෙන්විය යුතු ක්ෂණික බොත්තම් තෝරන්න', 'Choose which Quick Action buttons appear on the Dashboard');
+  String get tapTileForHistory => t('ඉතිහාසය බැලීමට කාඩ්පත ක්ලික් කරන්න', 'Tap any tile to view history');
+  String get stockPriceLabel => t('ඒකක මිල (Rs.)', 'Stock Price (Rs.)');
+  String get commissionPriceLabel => t('කොමිස් මුදල (Rs.)', 'Commission (Rs.)');
 }

@@ -67,7 +67,17 @@ class ShopSettings {
   final bool crossDeviceSyncEnabled;
   final bool isMainDevice;
   final String lastCrossDeviceSyncAt;
+  final List<String> quickActions;
   final int autoRefreshSeconds; // 0 = Off, 15, 30, 60, 300
+
+  static const List<String> defaultQuickActions = [
+    'new_sale',
+    'stock_in',
+    'settle_credit',
+    'vendor_settlement',
+    'return_item',
+    'reports',
+  ];
   final bool setupCompleted;
   final String signedInPhone;
   final bool phoneSignInCompleted;
@@ -115,6 +125,7 @@ class ShopSettings {
     this.crossDeviceSyncEnabled = false,
     this.isMainDevice = true,
     this.lastCrossDeviceSyncAt = '',
+    this.quickActions = defaultQuickActions,
     this.autoRefreshSeconds = 0,
     this.setupCompleted = true,
     this.signedInPhone = '',
@@ -192,6 +203,7 @@ class ShopSettings {
     bool? crossDeviceSyncEnabled,
     bool? isMainDevice,
     String? lastCrossDeviceSyncAt,
+    List<String>? quickActions,
     int? autoRefreshSeconds,
     bool? setupCompleted,
     String? signedInPhone,
@@ -249,6 +261,7 @@ class ShopSettings {
       isMainDevice: isMainDevice ?? this.isMainDevice,
       lastCrossDeviceSyncAt:
           lastCrossDeviceSyncAt ?? this.lastCrossDeviceSyncAt,
+      quickActions: quickActions ?? this.quickActions,
       autoRefreshSeconds: autoRefreshSeconds ?? this.autoRefreshSeconds,
       setupCompleted: setupCompleted ?? this.setupCompleted,
       signedInPhone: signedInPhone ?? this.signedInPhone,
@@ -297,6 +310,7 @@ class ShopSettings {
       'button_radius': buttonRadius,
       'recent_bills_limit': recentBillsLimit,
       'firebase_sync_bill_interval': firebaseSyncBillInterval,
+      'quick_actions': quickActions,
       'auto_refresh_seconds': autoRefreshSeconds,
       'setup_completed': setupCompleted,
       'firebase_auto_sync_enabled': firebaseAutoSyncEnabled,
@@ -367,6 +381,12 @@ class ShopSettings {
       firebaseSyncBillInterval:
           ((map['firebase_sync_bill_interval'] as num?)?.toInt() ?? 1)
               .clamp(1, 1000),
+      quickActions: map['quick_actions'] is List
+          ? (map['quick_actions'] as List)
+              .map((e) => '$e'.trim())
+              .where((e) => e.isNotEmpty)
+              .toList()
+          : defaultQuickActions,
       autoRefreshSeconds:
           (map['auto_refresh_seconds'] as num?)?.toInt() ?? 0,
       setupCompleted: (map['setup_completed'] as bool?) ?? true,

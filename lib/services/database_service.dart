@@ -1389,6 +1389,7 @@ class DatabaseService {
     required double laborCharge,
     required double transportCharge,
     String notes = '',
+    List<SaleItem>? editedItems,
   }) async {
     final db = await database;
     final settlementNo = await generateNextSettlementNo();
@@ -1438,8 +1439,32 @@ class DatabaseService {
       double vendorShare = 0;
       final itemIds = rawItems.map((e) => e.id!).toList();
       final returnIds = rawReturns.map((e) => e.id!).toList();
-      final settledItems = netted.activeItems;
-      final settledReturns = netted.postSettlementReturns;
+      final settledItems = (editedItems != null && editedItems.isNotEmpty)
+          ? editedItems
+          : netted.activeItems;
+      final settledReturns = (editedItems != null && editedItems.isNotEmpty)
+          ? <SaleReturn>[]
+          : netted.postSettlementReturns;
+
+      if (editedItems != null && editedItems.isNotEmpty) {
+        for (final ed in editedItems) {
+          if (ed.id != null) {
+            await txn.update(
+              'sale_items',
+              {
+                'weight_kg': ed.weightKg,
+                'crates': ed.crates,
+                'unit_price': ed.unitPrice,
+                'line_total': ed.lineTotal,
+                'commission_amount': ed.commissionAmount,
+                'vendor_amount': ed.vendorAmount,
+              },
+              where: 'id = ?',
+              whereArgs: [ed.id],
+            );
+          }
+        }
+      }
 
       for (final si in settledItems) {
         gross += si.lineTotal;

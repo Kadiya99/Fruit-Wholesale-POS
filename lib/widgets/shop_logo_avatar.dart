@@ -31,10 +31,14 @@ class ShopLogoAvatar extends StatelessWidget {
               File(logoPath!),
               fit: BoxFit.cover,
             )
-          : Icon(
-              Icons.storefront_rounded,
-              size: size * 0.58,
-              color: Theme.of(context).colorScheme.primary,
+          : Image.asset(
+              'assets/app_logo.png',
+              fit: BoxFit.cover,
+              errorBuilder: (_, __, ___) => Icon(
+                Icons.storefront_rounded,
+                size: size * 0.58,
+                color: Theme.of(context).colorScheme.primary,
+              ),
             ),
     );
   }
