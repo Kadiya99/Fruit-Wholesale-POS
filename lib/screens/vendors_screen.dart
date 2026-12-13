@@ -118,15 +118,6 @@ class _VendorsScreenState extends State<VendorsScreen>
   }) async {
     final state = context.read<AppState>();
     final s = state.strings;
-    if (state.vendors.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(s.t('පළමුව වෙන්ඩර් කෙනෙකු ලියාපදිංචි කරන්න',
-              'Please add a vendor first')),
-        ),
-      );
-      return;
-    }
 
     final chosen = await showDialog<StockSource>(
       context: context,
@@ -194,6 +185,137 @@ class _VendorsScreenState extends State<VendorsScreen>
     );
   }
 
+  Future<Vendor?> _showQuickAddVendorDialog() async {
+    final state = context.read<AppState>();
+    final s = state.strings;
+    final nameCtrl = TextEditingController();
+    final phoneCtrl = TextEditingController();
+    final areaCtrl = TextEditingController();
+    final existingIds = state.vendors.map((v) => v.id).whereType<int>().toSet();
+
+    final created = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(s.addVendor),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nameCtrl,
+                autofocus: true,
+                decoration: InputDecoration(labelText: s.name),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: phoneCtrl,
+                keyboardType: TextInputType.phone,
+                decoration: InputDecoration(labelText: s.phone),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: areaCtrl,
+                decoration: InputDecoration(labelText: s.villageArea),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(s.cancel),
+          ),
+          FilledButton(
+            onPressed: () async {
+              if (nameCtrl.text.trim().isEmpty) return;
+              await state.addVendor(
+                name: nameCtrl.text,
+                phone: phoneCtrl.text,
+                area: areaCtrl.text,
+              );
+              if (ctx.mounted) Navigator.pop(ctx, true);
+            },
+            child: Text(s.save),
+          ),
+        ],
+      ),
+    );
+    if (created != true) return null;
+    for (final v in state.vendors) {
+      if (v.id != null && !existingIds.contains(v.id)) return v;
+    }
+    final byName = state.vendors.where(
+      (v) => v.name.trim().toLowerCase() == nameCtrl.text.trim().toLowerCase(),
+    );
+    return byName.isNotEmpty
+        ? byName.last
+        : (state.vendors.isNotEmpty ? state.vendors.last : null);
+  }
+
+  Future<String?> _showQuickAddFruitDialog() async {
+    final state = context.read<AppState>();
+    final s = state.strings;
+    final siCtrl = TextEditingController();
+    final enCtrl = TextEditingController();
+
+    final created = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(s.addFruitTypeBtn),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: siCtrl,
+                autofocus: true,
+                decoration: InputDecoration(
+                  labelText: s.fruitNameSi,
+                  hintText: 'උදා: අඹ (කර්තකොලොම්බන්)',
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: enCtrl,
+                decoration: InputDecoration(
+                  labelText: s.fruitNameEn,
+                  hintText: 'e.g. Mango (Karthakolomban)',
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(s.cancel),
+          ),
+          FilledButton(
+            onPressed: () async {
+              final si = siCtrl.text.trim();
+              final en = enCtrl.text.trim();
+              if (si.isEmpty && en.isEmpty) return;
+              await state.addFruit(
+                nameSi: si.isNotEmpty ? si : en,
+                nameEn: en.isNotEmpty ? en : si,
+              );
+              if (ctx.mounted) Navigator.pop(ctx, true);
+            },
+            child: Text(s.save),
+          ),
+        ],
+      ),
+    );
+    if (created != true) return null;
+    final si = siCtrl.text.trim();
+    final en = enCtrl.text.trim();
+    final match = state.fruits.where((f) =>
+        (si.isNotEmpty && f.nameSi.trim().toLowerCase() == si.toLowerCase()) ||
+        (en.isNotEmpty && f.nameEn.trim().toLowerCase() == en.toLowerCase()));
+    if (match.isNotEmpty) return match.last.name;
+    return si.isNotEmpty ? si : en;
+  }
+
   Future<void> _showStockInDialog({
     Vendor? preselectedVendor,
     FruitBatch? existingBatch,
@@ -201,15 +323,6 @@ class _VendorsScreenState extends State<VendorsScreen>
   }) async {
     final state = context.read<AppState>();
     final s = state.strings;
-    if (state.vendors.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(s.t('පළමුව වෙන්ඩර් කෙනෙකු ලියාපදිංචි කරන්න',
-              'Please add a vendor first')),
-        ),
-      );
-      return;
-    }
 
     final isEdit = existingBatch != null;
     StockSource selectedSource =
@@ -219,18 +332,21 @@ class _VendorsScreenState extends State<VendorsScreen>
         : await state.getNextBatchCode(source: selectedSource);
     if (!mounted) return;
 
-    Vendor selectedVendor;
-    if (isEdit) {
-      final match = state.vendors.where((v) => v.id == existingBatch.vendorId);
-      selectedVendor = match.isNotEmpty ? match.first : state.vendors.first;
-    } else {
-      selectedVendor = preselectedVendor ?? state.vendors.first;
+    Vendor? selectedVendor;
+    if (state.vendors.isNotEmpty) {
+      if (isEdit) {
+        final match = state.vendors.where((v) => v.id == existingBatch.vendorId);
+        selectedVendor = match.isNotEmpty ? match.first : state.vendors.first;
+      } else {
+        selectedVendor = preselectedVendor ?? state.vendors.first;
+      }
     }
 
     StockUnit selectedUnit = isEdit ? existingBatch.stockUnit : StockUnit.kg;
     final batchCtrl = TextEditingController(text: batchCode);
     final fruitCtrl =
         TextEditingController(text: isEdit ? existingBatch.fruitName : '');
+    TextEditingController? activeFruitFieldCtrl;
     final qtyCtrl = TextEditingController(
       text: isEdit
           ? (existingBatch.isBoxes
@@ -303,9 +419,17 @@ class _VendorsScreenState extends State<VendorsScreen>
                     const SizedBox(height: 12),
                   ],
                   DropdownButtonFormField<int>(
+                    key: ValueKey(
+                      'vendor_${selectedVendor?.id}_${state.vendors.length}',
+                    ),
                     isExpanded: true,
-                    initialValue: selectedVendor.id,
-                    decoration: InputDecoration(labelText: s.rcVendor),
+                    initialValue: selectedVendor?.id,
+                    decoration: InputDecoration(
+                      labelText: s.rcVendor,
+                      hintText: state.vendors.isEmpty
+                          ? s.t('වෙන්ඩර් කෙනෙක් එක් කරන්න', 'Add a vendor first')
+                          : null,
+                    ),
                     items: state.vendors
                         .map((v) => DropdownMenuItem(
                               value: v.id,
@@ -323,13 +447,30 @@ class _VendorsScreenState extends State<VendorsScreen>
                       });
                     },
                   ),
+                  const SizedBox(height: 6),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      onPressed: () async {
+                        final added = await _showQuickAddVendorDialog();
+                        if (added != null && ctx.mounted) {
+                          setModalState(() => selectedVendor = added);
+                        }
+                      },
+                      icon: const Icon(Icons.person_add_alt_1, size: 16),
+                      label: Text(s.addVendor),
+                    ),
+                  ),
                   if (selectedSource == StockSource.purchased) ...[
                     const SizedBox(height: 10),
                     TextField(
                       controller: supplierCtrl,
                       decoration: InputDecoration(
                         labelText: s.supplierNameOpt,
-                        hintText: selectedVendor.displayNameWithArea,
+                        hintText: selectedVendor?.displayNameWithArea ?? '',
                       ),
                     ),
                   ],
@@ -355,6 +496,7 @@ class _VendorsScreenState extends State<VendorsScreen>
                       fruitCtrl.text = selection;
                     },
                     fieldViewBuilder: (ctx, ctrl, focus, onSubmit) {
+                      activeFruitFieldCtrl = ctrl;
                       return TextField(
                         controller: ctrl,
                         focusNode: focus,
@@ -365,6 +507,26 @@ class _VendorsScreenState extends State<VendorsScreen>
                         ),
                       );
                     },
+                  ),
+                  const SizedBox(height: 6),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      onPressed: () async {
+                        final addedFruit = await _showQuickAddFruitDialog();
+                        if (addedFruit != null && ctx.mounted) {
+                          setModalState(() {
+                            fruitCtrl.text = addedFruit;
+                            activeFruitFieldCtrl?.text = addedFruit;
+                          });
+                        }
+                      },
+                      icon: const Icon(Icons.add_circle_outline, size: 16),
+                      label: Text(s.addFruitTypeBtn),
+                    ),
                   ),
                   const SizedBox(height: 12),
                   Text(
@@ -442,6 +604,16 @@ class _VendorsScreenState extends State<VendorsScreen>
               FilledButton(
                 onPressed: () async {
                   final qty = double.tryParse(qtyCtrl.text.trim()) ?? 0;
+                  final vendor = selectedVendor;
+                  if (vendor == null || vendor.id == null) {
+                    ScaffoldMessenger.of(ctx).showSnackBar(
+                      SnackBar(
+                        content: Text(s.t('පළමුව වෙන්ඩර් කෙනෙකු තෝරන්න හෝ එක් කරන්න',
+                            'Please select or add a vendor first')),
+                      ),
+                    );
+                    return;
+                  }
                   if (fruitCtrl.text.trim().isEmpty || qty <= 0) return;
                   final unitCost =
                       double.tryParse(purchaseUnitCostCtrl.text.trim()) ?? 0.0;
@@ -464,7 +636,7 @@ class _VendorsScreenState extends State<VendorsScreen>
                           : 0;
                       await state.updateBatch(existingBatch.copyWith(
                         batchCode: batchCtrl.text.trim(),
-                        vendorId: selectedVendor.id!,
+                        vendorId: vendor.id!,
                         fruitName: fruitCtrl.text.trim(),
                         stockUnit: selectedUnit,
                         stockSource: selectedSource,
@@ -487,7 +659,7 @@ class _VendorsScreenState extends State<VendorsScreen>
                     } else {
                       await state.addBatch(
                         batchCode: batchCtrl.text,
-                        vendorId: selectedVendor.id!,
+                        vendorId: vendor.id!,
                         fruitName: fruitCtrl.text,
                         stockUnit: selectedUnit,
                         stockSource: selectedSource,

@@ -97,6 +97,36 @@ class _FruitWholesalePosAppState extends State<FruitWholesalePosApp>
       home = const _HomeShell();
     }
 
+    final seedColor = Color(state.settings.themeColorValue);
+    final btnShape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(
+        state.settings.buttonRadius.toDouble().clamp(0.0, 28.0),
+      ),
+    );
+
+    ThemeData buildAppTheme(Brightness brightness) {
+      return ThemeData(
+        useMaterial3: true,
+        colorSchemeSeed: seedColor,
+        brightness: brightness,
+        cardTheme: CardThemeData(
+          elevation: 1,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+        ),
+        filledButtonTheme: FilledButtonThemeData(
+          style: FilledButton.styleFrom(shape: btnShape),
+        ),
+        outlinedButtonTheme: OutlinedButtonThemeData(
+          style: OutlinedButton.styleFrom(shape: btnShape),
+        ),
+        elevatedButtonTheme: ElevatedButtonThemeData(
+          style: ElevatedButton.styleFrom(shape: btnShape),
+        ),
+      );
+    }
+
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       title: state.strings.appTitle,
@@ -111,28 +141,8 @@ class _FruitWholesalePosAppState extends State<FruitWholesalePosApp>
         GlobalCupertinoLocalizations.delegate,
       ],
       themeMode: state.settings.darkMode ? ThemeMode.dark : ThemeMode.light,
-      theme: ThemeData(
-        useMaterial3: true,
-        colorSchemeSeed: const Color(0xFF1B7F4B),
-        brightness: Brightness.light,
-        cardTheme: CardThemeData(
-          elevation: 1,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-          ),
-        ),
-      ),
-      darkTheme: ThemeData(
-        useMaterial3: true,
-        colorSchemeSeed: const Color(0xFF1B7F4B),
-        brightness: Brightness.dark,
-        cardTheme: CardThemeData(
-          elevation: 1,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-          ),
-        ),
-      ),
+      theme: buildAppTheme(Brightness.light),
+      darkTheme: buildAppTheme(Brightness.dark),
       home: home,
     );
   }

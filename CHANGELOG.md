@@ -4,6 +4,29 @@ All notable changes to **Fruit Wholesale POS (Android)** are documented in this 
 
 ---
 
+## [v1.1.4] — 2026-12-13 (Build `1.1.4+6`)
+
+### ✨ New Features & UI Improvements
+- **Custom Themes (Theme Colors & Button Shapes)**:
+  - Pick from 8 preset accent colors or enter any custom 6-digit hex color (`#RRGGBB`) in **Settings** to re-theme the entire app live.
+  - Customize **Button Shape** across the app (**Square**, **Soft**, **Rounded**, **Pill**).
+- **Cleaner Dashboard Header**:
+  - Removed the Hamburger (`☰`) icon from the Dashboard AppBar for a cleaner shop header (tapping your shop logo or shop name still opens the navigation drawer).
+- **Recent Bills Sorting, Display Limit & Localized Walk-in Name**:
+  - Sort **Recent Bills** by **Date**, **Name**, or **Invoice Number** in **Ascending** or **Descending** order.
+  - Shows a maximum of **5** Recent Bills by default; customize the limit in **Settings** (**5**, **10**, or **20** bills).
+  - Walk-in Customer bills in **Recent Bills** automatically display in your currently selected language (`සාමාන්‍ය ගැනුම්කරු` / `Walk-in Customer`).
+- **Renamed "Labor Payment" to "Other Payments"**:
+  - Updated labels across POS Billing, History, Reports, and Receipts to **Other Payments** (`වෙනත් ගෙවීම්`) while keeping full database and backup compatibility.
+- **Dedicated Google Drive Backup Folder**:
+  - Google Drive backups are now automatically organized inside a dedicated **`Fruit Wholesale POS Backups`** folder in your Google Drive (legacy root backups remain restorable).
+- **Configurable Automatic Firebase Sync by Bill Count**:
+  - Automatically syncs to Firebase after issuing bills based on your chosen interval in **Settings** (**Every 1, 3, 5, or Custom** bills).
+- **Inline "Add Vendor" & "Add Fruit Type" Inside Stock In**:
+  - Inside **Vendors → Stock In** (for **both** *Vendor Stock* and *Purchased Stock*), quickly add a new **Vendor** or a new **Fruit Type** right inside the dialog and auto-select it immediately.
+
+---
+
 ## [v1.1.3] — 2026-12-11 (Build `1.1.3+5`)
 
 ### ✨ New Features

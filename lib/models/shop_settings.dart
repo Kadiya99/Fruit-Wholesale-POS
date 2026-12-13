@@ -59,6 +59,10 @@ class ShopSettings {
   final String appLockPin;
   final bool lockOnBackground;
   final bool darkMode;
+  final String themeColorHex; // e.g. '#1B7F4B'
+  final int buttonRadius; // 2 (Square), 10 (Soft), 16 (Rounded), 24 (Pill)
+  final int recentBillsLimit; // 5, 10, 20
+  final int firebaseSyncBillInterval; // 1, 3, 5, or custom >= 1
   final int autoRefreshSeconds; // 0 = Off, 15, 30, 60, 300
   final bool setupCompleted;
   final String signedInPhone;
@@ -99,6 +103,10 @@ class ShopSettings {
     this.appLockPin = '',
     this.lockOnBackground = true,
     this.darkMode = false,
+    this.themeColorHex = '#1B7F4B',
+    this.buttonRadius = 10,
+    this.recentBillsLimit = 5,
+    this.firebaseSyncBillInterval = 1,
     this.autoRefreshSeconds = 0,
     this.setupCompleted = true,
     this.signedInPhone = '',
@@ -121,6 +129,19 @@ class ShopSettings {
       phones.where((p) => p.trim().isNotEmpty).join(' / ');
 
   String get phone => formattedPhones;
+
+  /// Parses [themeColorHex] (e.g. "#1B7F4B") into an ARGB int, defaulting to POS Green.
+  int get themeColorValue {
+    final cleaned = themeColorHex.trim().replaceAll('#', '').toUpperCase();
+    if (cleaned.length == 6) {
+      final parsed = int.tryParse('FF$cleaned', radix: 16);
+      if (parsed != null) return parsed;
+    } else if (cleaned.length == 8) {
+      final parsed = int.tryParse(cleaned, radix: 16);
+      if (parsed != null) return parsed;
+    }
+    return 0xFF1B7F4B;
+  }
 
   ShopSettings copyWith({
     String? shopNameSi,
@@ -155,6 +176,10 @@ class ShopSettings {
     String? appLockPin,
     bool? lockOnBackground,
     bool? darkMode,
+    String? themeColorHex,
+    int? buttonRadius,
+    int? recentBillsLimit,
+    int? firebaseSyncBillInterval,
     int? autoRefreshSeconds,
     bool? setupCompleted,
     String? signedInPhone,
@@ -201,6 +226,11 @@ class ShopSettings {
       appLockPin: appLockPin ?? this.appLockPin,
       lockOnBackground: lockOnBackground ?? this.lockOnBackground,
       darkMode: darkMode ?? this.darkMode,
+      themeColorHex: themeColorHex ?? this.themeColorHex,
+      buttonRadius: buttonRadius ?? this.buttonRadius,
+      recentBillsLimit: recentBillsLimit ?? this.recentBillsLimit,
+      firebaseSyncBillInterval:
+          firebaseSyncBillInterval ?? this.firebaseSyncBillInterval,
       autoRefreshSeconds: autoRefreshSeconds ?? this.autoRefreshSeconds,
       setupCompleted: setupCompleted ?? this.setupCompleted,
       signedInPhone: signedInPhone ?? this.signedInPhone,
@@ -244,6 +274,10 @@ class ShopSettings {
       'app_lock_pin': appLockPin,
       'lock_on_background': lockOnBackground,
       'dark_mode': darkMode,
+      'theme_color_hex': themeColorHex,
+      'button_radius': buttonRadius,
+      'recent_bills_limit': recentBillsLimit,
+      'firebase_sync_bill_interval': firebaseSyncBillInterval,
       'auto_refresh_seconds': autoRefreshSeconds,
       'setup_completed': setupCompleted,
       'firebase_auto_sync_enabled': firebaseAutoSyncEnabled,
@@ -305,11 +339,26 @@ class ShopSettings {
       appLockPin: (map['app_lock_pin'] as String?) ?? '',
       lockOnBackground: (map['lock_on_background'] as bool?) ?? true,
       darkMode: (map['dark_mode'] as bool?) ?? false,
+      themeColorHex: (map['theme_color_hex'] as String?) ?? '#1B7F4B',
+      buttonRadius:
+          ((map['button_radius'] as num?)?.toInt() ?? 10).clamp(0, 28),
+      recentBillsLimit: _normalizeRecentBillsLimit(
+          (map['recent_bills_limit'] as num?)?.toInt() ?? 5),
+      firebaseSyncBillInterval:
+          ((map['firebase_sync_bill_interval'] as num?)?.toInt() ?? 1)
+              .clamp(1, 1000),
       autoRefreshSeconds:
           (map['auto_refresh_seconds'] as num?)?.toInt() ?? 0,
       setupCompleted: (map['setup_completed'] as bool?) ?? true,
       firebaseAutoSyncEnabled:
           (map['firebase_auto_sync_enabled'] as bool?) ?? false,
     );
+  }
+
+  static int _normalizeRecentBillsLimit(int raw) {
+    if (raw == 5 || raw == 10 || raw == 20) return raw;
+    if (raw <= 5) return 5;
+    if (raw <= 10) return 10;
+    return 20;
   }
 }

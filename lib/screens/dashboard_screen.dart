@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/app_strings.dart';
+import '../models/sale.dart';
 import '../providers/app_state.dart';
 import '../services/app_update_service.dart';
 import '../services/receipt_renderer.dart';
@@ -31,6 +32,48 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   static final _money = NumberFormat('#,##0.00');
   static final _timeFmt = DateFormat('yyyy-MM-dd HH:mm');
+
+  String _billSortField = 'date'; // 'date' | 'name' | 'invoice'
+  bool _billSortAsc = false;
+
+  String _displayBillCustomer(Sale sale, AppStrings s) {
+    final trimmed = sale.customerName.trim();
+    final lower = trimmed.toLowerCase();
+    if (sale.customerId == null ||
+        trimmed.isEmpty ||
+        lower == 'walk-in customer' ||
+        lower == 'walk-in' ||
+        trimmed == 'සාමාන්‍ය ගැනුම්කරු') {
+      return s.walkInCustomer;
+    }
+    return trimmed;
+  }
+
+  List<Sale> _sortedRecentBills(List<Sale> raw, AppStrings s, int limit) {
+    final list = List<Sale>.from(raw);
+    list.sort((a, b) {
+      int cmp;
+      switch (_billSortField) {
+        case 'name':
+          cmp = _displayBillCustomer(a, s)
+              .toLowerCase()
+              .compareTo(_displayBillCustomer(b, s).toLowerCase());
+          break;
+        case 'invoice':
+          cmp = a.invoiceNo.toLowerCase().compareTo(b.invoiceNo.toLowerCase());
+          break;
+        case 'date':
+        default:
+          cmp = a.createdAt.compareTo(b.createdAt);
+          break;
+      }
+      if (cmp == 0) {
+        cmp = a.createdAt.compareTo(b.createdAt);
+      }
+      return _billSortAsc ? cmp : -cmp;
+    });
+    return list.take(limit).toList();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -213,21 +256,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
-                        children: [
-                          Flexible(
-                            child: Text(
-                              settings.activeShopName(settings.language),
-                              style: const TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.bold,
-                              ),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          const SizedBox(width: 4),
-                          const Icon(Icons.menu, size: 18),
-                        ],
+                      Text(
+                        settings.activeShopName(settings.language),
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                        ),
+                        overflow: TextOverflow.ellipsis,
                       ),
                       Text(
                         s.appTitle,
@@ -368,12 +403,53 @@ class _DashboardScreenState extends State<DashboardScreen> {
             const SizedBox(height: 18),
 
             // Recent Bills
-            Text(
-              s.recentBills,
-              style: Theme.of(context)
-                  .textTheme
-                  .titleMedium
-                  ?.copyWith(fontWeight: FontWeight.bold),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  '${s.recentBills} (${state.recentSales.isEmpty ? 0 : (state.recentSales.length < settings.recentBillsLimit ? state.recentSales.length : settings.recentBillsLimit)}/${settings.recentBillsLimit})',
+                  style: Theme.of(context)
+                      .textTheme
+                      .titleMedium
+                      ?.copyWith(fontWeight: FontWeight.bold),
+                ),
+                IconButton.filledTonal(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: _billSortAsc ? s.ascending : s.descending,
+                  icon: Icon(
+                    _billSortAsc ? Icons.arrow_upward : Icons.arrow_downward,
+                    size: 18,
+                  ),
+                  onPressed: () {
+                    setState(() => _billSortAsc = !_billSortAsc);
+                  },
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                ChoiceChip(
+                  label: Text(s.sortDate),
+                  selected: _billSortField == 'date',
+                  visualDensity: VisualDensity.compact,
+                  onSelected: (_) => setState(() => _billSortField = 'date'),
+                ),
+                ChoiceChip(
+                  label: Text(s.sortName),
+                  selected: _billSortField == 'name',
+                  visualDensity: VisualDensity.compact,
+                  onSelected: (_) => setState(() => _billSortField = 'name'),
+                ),
+                ChoiceChip(
+                  label: Text(s.sortInvoice),
+                  selected: _billSortField == 'invoice',
+                  visualDensity: VisualDensity.compact,
+                  onSelected: (_) => setState(() => _billSortField = 'invoice'),
+                ),
+              ],
             ),
             const SizedBox(height: 8),
             if (state.recentSales.isEmpty)
@@ -384,7 +460,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ),
               )
             else
-              ...state.recentSales.take(15).map((sale) => Card(
+              ..._sortedRecentBills(
+                state.recentSales,
+                s,
+                settings.recentBillsLimit,
+              ).map((sale) {
+                final displayCustomer = _displayBillCustomer(sale, s);
+                return Card(
                     margin: const EdgeInsets.only(bottom: 8),
                     child: ListTile(
                       leading: CircleAvatar(
@@ -393,7 +475,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         child: const Icon(Icons.receipt_long),
                       ),
                       title: Text(
-                        '${sale.invoiceNo} • ${sale.customerName}',
+                        '${sale.invoiceNo} • $displayCustomer',
                         style: const TextStyle(fontWeight: FontWeight.bold),
                       ),
                       subtitle: Text(
@@ -463,7 +545,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         );
                       },
                     ),
-                  )),
+                  );
+              }),
           ],
         ),
       ),

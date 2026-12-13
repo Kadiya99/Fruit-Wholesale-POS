@@ -243,10 +243,10 @@ class AppStrings {
   String get lightContrast => t('ලා (Light)', 'Light');
   String get darkContrast => t('තද (Dark)', 'Dark');
   String get quickPayments => t('ක්ෂණික ගෙවීම්', 'Quick Payments');
-  String get laborPayment => t('කම්කරු ගෙවීම', 'Labor Payment');
+  String get laborPayment => t('වෙනත් ගෙවීම්', 'Other Payments');
   String get extraCreditPaid => t('ණය පියවීම', 'Settle Credit');
-  String get workerName => t('කම්කරුවාගේ නම / විස්තරය', 'Worker Name / Description');
-  String get laborPaymentsToday => t('අද කම්කරු ගෙවීම්', "Today's Labor Payments");
+  String get workerName => t('විස්තරය / ගෙවූ පුද්ගලයා', 'Description / Payee');
+  String get laborPaymentsToday => t('අද වෙනත් ගෙවීම්', "Today's Other Payments");
   String get autoRefreshTitle => t('ස්වයංක්‍රීය යාවත්කාලීන කාලය (Auto Refresh)', 'Auto Refresh Interval');
   String get off => t('අක්‍රීයයි (Off)', 'Off');
   String get preSetupTitle => t('මූලික සැකසුම (Quick Shop Setup)', 'Welcome — Initial Shop Setup');
@@ -333,7 +333,7 @@ class AppStrings {
   String get supplierNameOpt => t('සැපයුම්කරු / විකුණුම්කරු (විකල්ප)', 'Supplier / Seller (Optional)');
   String get purchasedHistoryReport => t('මිලදී ගත් ඉතිහාසය', 'Purchased History');
   String get discount => t('වට්ටම (Discount)', 'Discount');
-  String get laborHistory => t('කම්කරු ගෙවීම් ඉතිහාසය', 'Labor History');
+  String get laborHistory => t('වෙනත් ගෙවීම් ඉතිහාසය', 'Other Payments History');
   String get history => t('ඉතිහාසය', 'History');
   String get printReport => t('වාර්තාව මුද්‍රණය', 'Print Report');
   String get briefHistory => t('කෙටි ඉතිහාසය', 'Brief History');
@@ -351,4 +351,27 @@ class AppStrings {
   String get checkMyLicenseFirebase => t('Firebase හි මගේ බලපත්‍රය පරීක්ෂා කරන්න', 'Check My License in Firebase');
   String get checkingLicenseFirebase => t('Firebase බලපත්‍රය පරීක්ෂා කරමින්...', 'Checking Firebase for your license...');
   String get noCloudLicenseYet => t('තවම බලපත්‍රයක් නිකුත් කර නැත. නිකුත් කළ පසු නැවත පරීක්ෂා කරන්න.', 'No active license issued in Firebase yet. Tap again once issued.');
+
+  // v1.1.4 Themes, Recent Bills Sorting, Drive Folder, Bill Sync Interval & Inline Stock In Add
+  String get themeCustomization => t('තේමා වර්ණ සහ බොත්තම් හැඩය', 'Theme Colors & Button Shape');
+  String get themeColorLabel => t('තේමා වර්ණය (Theme Color)', 'Theme Accent Color');
+  String get customHexColor => t('වර්ණ කේතය (Custom Hex)', 'Custom Hex Color');
+  String get buttonShapeLabel => t('බොත්තම් හැඩය (Button Shape)', 'Button Shape');
+  String get shapeSquare => t('හතරැස්', 'Square');
+  String get shapeSoft => t('මෘදු', 'Soft');
+  String get shapeRounded => t('වටකුරු', 'Rounded');
+  String get shapePill => t('පෙති (Pill)', 'Pill');
+  String get recentBillsLimitTitle => t('මෑත බිල්පත් පෙන්වන ප්‍රමාණය', 'Recent Bills Displayed');
+  String get sortBy => t('පෙළගස්වන්න', 'Sort');
+  String get sortDate => t('දිනය', 'Date');
+  String get sortName => t('නම', 'Name');
+  String get sortInvoice => t('බිල් අංකය', 'Invoice');
+  String get ascending => t('ආරෝහණ (Asc)', 'Ascending');
+  String get descending => t('අවරෝහණ (Desc)', 'Descending');
+  String get firebaseBillIntervalTitle => t('ස්වයංක්‍රීය Firebase Sync (බිල්පත් පරතරය)', 'Auto-Sync Every N Bills');
+  String get firebaseBillIntervalHint => t('බිල්පත් කීයකට වරක් Firebase යාවත්කාලීන කළ යුතුද', 'Automatically sync to Firebase after issuing this many bills');
+  String get billsSuffix => t('බිල්පත්', 'bills');
+  String get customLabel => t('වෙනත්', 'Custom');
+  String get driveBackupFolderInfo => t('Google Drive ෆෝල්ඩරය: Fruit Wholesale POS Backups', 'Google Drive Folder: Fruit Wholesale POS Backups');
+  String get addFruitTypeBtn => t('පළතුරු වර්ගයක් එක් කරන්න', 'Add Fruit Type');
 }

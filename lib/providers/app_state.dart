@@ -35,6 +35,7 @@ class AppState extends ChangeNotifier {
   bool _isLoading = true;
   bool _isLocked = false;
   bool _isSyncingCloud = false;
+  int _billsSinceLastFirebaseSync = 0;
   String _deviceId = '';
   String _appSignatureSha1 = '';
   LicenseVerificationResult _licenseResult =
@@ -102,7 +103,7 @@ class AppState extends ChangeNotifier {
     final fbReady = await FirebaseSyncService.ensureInitialized();
     AppLogService.instance.info(
       'System',
-      'App started (v1.1.3)',
+      'App started (v1.1.4)',
       details:
           'DeviceID: $_deviceId | Plan: ${isFullAccess ? 'Full Access' : 'Free Tier'} | Firebase: ${fbReady ? (firebaseProjectId ?? 'Connected') : 'Not configured'}${_appSignatureSha1.isNotEmpty ? ' | SHA-1: $_appSignatureSha1' : ''}',
     );
@@ -875,7 +876,14 @@ class AppState extends ChangeNotifier {
 
     final saved = await _db.createSale(sale);
     await refreshAll();
-    _triggerBackgroundFirebaseSync();
+    if (isFullAccess && _settings.firebaseAutoSyncEnabled) {
+      _billsSinceLastFirebaseSync++;
+      final interval = _settings.firebaseSyncBillInterval.clamp(1, 1000);
+      if (_billsSinceLastFirebaseSync >= interval) {
+        _billsSinceLastFirebaseSync = 0;
+        _triggerBackgroundFirebaseSync();
+      }
+    }
     return saved;
   }
 

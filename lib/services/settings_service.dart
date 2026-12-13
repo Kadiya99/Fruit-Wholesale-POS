@@ -40,6 +40,10 @@ class SettingsService {
   static const _kAppLockPin = 'app_lock_pin';
   static const _kLockOnBackground = 'lock_on_background';
   static const _kDarkMode = 'dark_mode';
+  static const _kThemeColorHex = 'theme_color_hex';
+  static const _kButtonRadius = 'button_radius';
+  static const _kRecentBillsLimit = 'recent_bills_limit';
+  static const _kFirebaseSyncBillInterval = 'firebase_sync_bill_interval';
   static const _kAutoRefreshSeconds = 'auto_refresh_seconds';
   static const _kSetupCompleted = 'setup_completed';
   static const _kSignedInPhone = 'signed_in_phone';
@@ -112,6 +116,13 @@ class SettingsService {
       appLockPin: prefs.getString(_kAppLockPin) ?? '',
       lockOnBackground: prefs.getBool(_kLockOnBackground) ?? true,
       darkMode: prefs.getBool(_kDarkMode) ?? false,
+      themeColorHex: prefs.getString(_kThemeColorHex) ?? '#1B7F4B',
+      buttonRadius: (prefs.getInt(_kButtonRadius) ?? 10).clamp(0, 28),
+      recentBillsLimit: _normalizeRecentLimit(
+        prefs.getInt(_kRecentBillsLimit) ?? 5,
+      ),
+      firebaseSyncBillInterval:
+          (prefs.getInt(_kFirebaseSyncBillInterval) ?? 1).clamp(1, 1000),
       autoRefreshSeconds: prefs.getInt(_kAutoRefreshSeconds) ?? 0,
       setupCompleted: setupCompleted,
       signedInPhone: prefs.getString(_kSignedInPhone) ?? '',
@@ -165,6 +176,16 @@ class SettingsService {
     await prefs.setString(_kAppLockPin, settings.appLockPin);
     await prefs.setBool(_kLockOnBackground, settings.lockOnBackground);
     await prefs.setBool(_kDarkMode, settings.darkMode);
+    await prefs.setString(_kThemeColorHex, settings.themeColorHex);
+    await prefs.setInt(_kButtonRadius, settings.buttonRadius.clamp(0, 28));
+    await prefs.setInt(
+      _kRecentBillsLimit,
+      _normalizeRecentLimit(settings.recentBillsLimit),
+    );
+    await prefs.setInt(
+      _kFirebaseSyncBillInterval,
+      settings.firebaseSyncBillInterval.clamp(1, 1000),
+    );
     await prefs.setInt(_kAutoRefreshSeconds, settings.autoRefreshSeconds);
     await prefs.setBool(_kSetupCompleted, settings.setupCompleted);
     await prefs.setString(_kSignedInPhone, settings.signedInPhone);
@@ -226,5 +247,12 @@ class SettingsService {
     final file = File(destPath);
     await file.writeAsBytes(bytes, flush: true);
     return file.path;
+  }
+
+  static int _normalizeRecentLimit(int raw) {
+    if (raw == 5 || raw == 10 || raw == 20) return raw;
+    if (raw <= 5) return 5;
+    if (raw <= 10) return 10;
+    return 20;
   }
 }

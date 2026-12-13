@@ -31,7 +31,7 @@ class AppReleaseInfo {
 /// Checks GitHub Releases (`Kadiya99/Fruit-Wholesale-POS`), downloads release APKs
 /// with progress reporting, and triggers Android's native Package Installer.
 class AppUpdateService {
-  static const String currentVersion = '1.1.3';
+  static const String currentVersion = '1.1.4';
   static const String githubRepo = 'Kadiya99/Fruit-Wholesale-POS';
   static const _channel = MethodChannel('com.fruitpos/app_updater');
 

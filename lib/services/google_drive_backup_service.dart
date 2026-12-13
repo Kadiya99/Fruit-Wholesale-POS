@@ -52,6 +52,8 @@ class _GoogleAuthClient extends http.BaseClient {
 /// customer's Drive backups and Firestore database are strictly isolated to
 /// their own Google account.
 class GoogleDriveBackupService {
+  static const String backupFolderName = 'Fruit Wholesale POS Backups';
+
   static final GoogleSignIn _googleSignIn = GoogleSignIn(
     scopes: <String>[
       'email',
@@ -147,9 +149,43 @@ class GoogleDriveBackupService {
     return (drive.DriveApi(client), client);
   }
 
+  Future<String> _ensureBackupFolderId(drive.DriveApi driveApi) async {
+    final safeName = backupFolderName.replaceAll("'", r"\'");
+    final existing = await driveApi.files.list(
+      q: "name = '$safeName' and mimeType = 'application/vnd.google-apps.folder' and trashed = false",
+      spaces: 'drive',
+      pageSize: 5,
+      $fields: 'files(id,name)',
+    );
+    final folders = existing.files ?? const <drive.File>[];
+    if (folders.isNotEmpty && folders.first.id != null) {
+      return folders.first.id!;
+    }
+
+    final folderMeta = drive.File()
+      ..name = backupFolderName
+      ..mimeType = 'application/vnd.google-apps.folder'
+      ..description = 'Dedicated cloud backup folder for Fruit Wholesale POS';
+    final created = await driveApi.files.create(
+      folderMeta,
+      $fields: 'id,name',
+    );
+    final id = created.id ?? '';
+    if (id.isEmpty) {
+      throw StateError('Failed to create Google Drive backup folder.');
+    }
+    AppLogService.instance.info(
+      'GoogleDrive',
+      'Created dedicated backup folder "$backupFolderName"',
+      details: id,
+    );
+    return id;
+  }
+
   Future<DriveBackupFile> uploadBackup() async {
     final (driveApi, client) = await _createDriveClient();
     try {
+      final folderId = await _ensureBackupFolderId(driveApi);
       final backupService = BackupService(_db, _settingsService);
       final map = await backupService.buildFullBackupMap();
       final jsonBytes = Uint8List.fromList(
@@ -162,10 +198,12 @@ class GoogleDriveBackupService {
       final fileMeta = drive.File()
         ..name = fileName
         ..mimeType = 'application/json'
-        ..description = 'Fruit Wholesale POS v1.1.3 Cloud Backup'
+        ..parents = <String>[folderId]
+        ..description = 'Fruit Wholesale POS v1.1.4 Cloud Backup'
         ..appProperties = {
           'app': 'fruit_wholesale_pos',
-          'version': '1.1.3',
+          'version': '1.1.4',
+          'folder': backupFolderName,
         };
 
       final media = drive.Media(
@@ -182,7 +220,7 @@ class GoogleDriveBackupService {
 
       AppLogService.instance.info(
         'GoogleDrive',
-        'Backup uploaded to Google Drive',
+        'Backup uploaded to Google Drive folder "$backupFolderName"',
         details: '${created.name ?? fileName} (${jsonBytes.length} bytes)',
       );
       return DriveBackupFile(
