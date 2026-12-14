@@ -26,7 +26,29 @@ class RenderedReceipt {
   });
 }
 
+class NonStockBillItem {
+  final String itemName;
+  final double quantity;
+  final double unitPrice;
+  final int boxes;
+
+  const NonStockBillItem({
+    required this.itemName,
+    required this.quantity,
+    required this.unitPrice,
+    this.boxes = 0,
+  });
+
+  double get lineTotal => quantity * unitPrice;
+}
+
 class ReceiptRenderer {
+  /// Updated automatically by [AppState] whenever license status changes.
+  static bool activeIsFullAccess = true;
+
+  static const String freeTierBrandingLine1 = 'Fruit Wholesale POS by Harshana';
+  static const String freeTierBrandingLine2 = 'Contact +94750750651';
+
   static final _moneyFmt = NumberFormat('#,##0.00');
   static final _dateFmt = DateFormat('yyyy-MM-dd');
   static final _timeFmt = DateFormat('HH:mm');
@@ -86,23 +108,97 @@ class ReceiptRenderer {
     List<_ReceiptElement> lines,
     ShopSettings settings,
     AppStrings strings,
-    int width,
-  ) {
-    final rawFooter = settings.activeFooter(settings.language).trim();
-    final footerText = rawFooter.isNotEmpty ? rawFooter : strings.rcThankYou;
-    final footerLines = footerText.split('\n');
-    final scaledSize = width > 400
-        ? settings.footerFontSize
-        : (settings.footerFontSize * 0.8).clamp(11.0, 26.0);
-    for (int i = 0; i < footerLines.length; i++) {
-      final l = footerLines[i].trim();
-      if (l.isEmpty) continue;
+    int width, {
+    bool? isFullAccess,
+  }) {
+    final full = isFullAccess ?? activeIsFullAccess;
+    if (full) {
+      final rawFooter = settings.activeFooter(settings.language).trim();
+      final footerText = rawFooter.isNotEmpty ? rawFooter : strings.rcThankYou;
+      final footerLines = footerText.split('\n');
+      final scaledSize = width > 400
+          ? settings.footerFontSize
+          : (settings.footerFontSize * 0.8).clamp(11.0, 26.0);
+      for (int i = 0; i < footerLines.length; i++) {
+        final l = footerLines[i].trim();
+        if (l.isEmpty) continue;
+        lines.add(_TextLine(
+          l,
+          fontSize: scaledSize,
+          bold: settings.footerBold,
+          italic: settings.footerItalic,
+          underline: settings.footerUnderline,
+          align: TextAlign.center,
+        ));
+      }
+      if (settings.showBrandingFooter) {
+        lines.add(_TextLine(
+          freeTierBrandingLine1,
+          fontSize: width > 400 ? 16 : 13,
+          bold: true,
+          align: TextAlign.center,
+        ));
+        lines.add(_TextLine(
+          freeTierBrandingLine2,
+          fontSize: width > 400 ? 15 : 12,
+          align: TextAlign.center,
+        ));
+      }
+    } else {
+      // Free Tier: custom shop footer is removed; always print app branding footer
       lines.add(_TextLine(
-        l,
-        fontSize: scaledSize,
-        bold: settings.footerBold,
-        italic: settings.footerItalic,
-        underline: settings.footerUnderline,
+        freeTierBrandingLine1,
+        fontSize: width > 400 ? 17 : 13,
+        bold: true,
+        align: TextAlign.center,
+      ));
+      lines.add(_TextLine(
+        freeTierBrandingLine2,
+        fontSize: width > 400 ? 16 : 12,
+        align: TextAlign.center,
+      ));
+    }
+  }
+
+  static void _addBankDetailsLines(
+    List<_ReceiptElement> lines,
+    ShopSettings settings,
+    AppStrings strings,
+    int width, {
+    required bool forceShow,
+  }) {
+    if (!activeIsFullAccess) return;
+    if (!forceShow && !settings.showBankDetailsOnBill) return;
+    if (settings.bankName.trim().isEmpty &&
+        settings.bankAccountNumber.trim().isEmpty) {
+      return;
+    }
+    lines.add(_Divider());
+    lines.add(_TextLine(
+      strings.bankDetailsTitle,
+      fontSize: width > 400 ? 18 : 14,
+      bold: true,
+      align: TextAlign.center,
+    ));
+    if (settings.bankName.trim().isNotEmpty) {
+      lines.add(_TextLine(
+        '${settings.bankName.trim()}${settings.bankBranch.trim().isNotEmpty ? ' - ${settings.bankBranch.trim()}' : ''}',
+        fontSize: width > 400 ? 16 : 13,
+        align: TextAlign.center,
+      ));
+    }
+    if (settings.bankAccountName.trim().isNotEmpty) {
+      lines.add(_TextLine(
+        settings.bankAccountName.trim(),
+        fontSize: width > 400 ? 16 : 13,
+        align: TextAlign.center,
+      ));
+    }
+    if (settings.bankAccountNumber.trim().isNotEmpty) {
+      lines.add(_TextLine(
+        'A/C: ${settings.bankAccountNumber.trim()}',
+        fontSize: width > 400 ? 18 : 14,
+        bold: true,
         align: TextAlign.center,
       ));
     }
@@ -255,6 +351,13 @@ class ReceiptRenderer {
       strings.rcPaymentMethod,
       _paymentModeLabel(sale.paymentMode, strings),
     ));
+    _addBankDetailsLines(
+      lines,
+      settings,
+      strings,
+      width,
+      forceShow: sale.paymentMode == PaymentMode.bank,
+    );
     lines.add(_Divider());
     _addFooterLines(lines, settings, strings, width);
     lines.add(_Divider(doubleLine: true));
@@ -734,6 +837,82 @@ class ReceiptRenderer {
     );
   }
 
+  /// Renders a Non-Stock Quick Bill (no invoice number, does not affect stock/sales DB).
+  static Future<RenderedReceipt> renderNonStockBillReceipt({
+    required List<NonStockBillItem> items,
+    required ShopSettings settings,
+    required AppStrings strings,
+    String customerName = '',
+  }) async {
+    final width = settings.paperWidth.pixelWidth;
+    final now = DateTime.now();
+    final lines = <_ReceiptElement>[];
+
+    _addShopHeaderLines(lines, settings, strings, width);
+    lines.add(_Divider(doubleLine: true));
+    lines.add(_KeyValueLine(
+      '${strings.date}: ${_dateFmt.format(now)}',
+      '${strings.time}: ${_timeFmt.format(now)}',
+    ));
+    if (customerName.trim().isNotEmpty) {
+      lines.add(_TextLine(
+        customerName.trim(),
+        fontSize: width > 400 ? 24 : 18,
+        bold: true,
+        align: TextAlign.center,
+      ));
+    }
+    lines.add(_Divider());
+    lines.add(_ItemRowLine(
+      col1: strings.rcItem,
+      col2: strings.rcQtyHeader,
+      col3: strings.rcPrice,
+      col4: strings.rcTotal,
+      bold: true,
+    ));
+    lines.add(_Divider());
+
+    double grandTotal = 0.0;
+    int totalBoxes = 0;
+    for (final it in items) {
+      grandTotal += it.lineTotal;
+      totalBoxes += it.boxes;
+      final label = it.boxes > 0
+          ? '${it.itemName.trim()} (${it.boxes}Bx)'
+          : it.itemName.trim();
+      final qtyLabel = it.quantity == it.quantity.roundToDouble()
+          ? it.quantity.toInt().toString()
+          : it.quantity.toStringAsFixed(1);
+      lines.add(_ItemRowLine(
+        col1: label,
+        col2: qtyLabel,
+        col3: it.unitPrice.toStringAsFixed(0),
+        col4: _moneyFmt.format(it.lineTotal),
+      ));
+    }
+    lines.add(_Divider());
+    if (totalBoxes > 0) {
+      lines.add(_KeyValueLine(strings.rcBoxesPurchased, '$totalBoxes'));
+    }
+    lines.add(_KeyValueLine(
+      strings.rcGrandTotal,
+      '${strings.currency} ${_moneyFmt.format(grandTotal)}',
+      bold: true,
+      large: true,
+    ));
+    lines.add(_Divider());
+    _addFooterLines(lines, settings, strings, width);
+    lines.add(_Divider(doubleLine: true));
+
+    return _composeReceipt(
+      width: width,
+      headerImagePath: settings.thermalHeaderPath,
+      logoScalePercent: settings.thermalLogoScale,
+      printContrast: settings.printContrast,
+      elements: lines,
+    );
+  }
+
   static String _paymentModeLabel(PaymentMode mode, AppStrings strings) {
     switch (mode) {
       case PaymentMode.cash:
@@ -742,6 +921,8 @@ class ReceiptRenderer {
         return strings.payCredit;
       case PaymentMode.partial:
         return strings.payPartial;
+      case PaymentMode.bank:
+        return strings.payBank;
     }
   }
 

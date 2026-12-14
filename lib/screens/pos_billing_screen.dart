@@ -10,7 +10,9 @@ import '../models/sale.dart';
 import '../providers/app_state.dart';
 import '../services/receipt_renderer.dart';
 import '../services/thermal_printer_service.dart';
+import '../widgets/license_gate.dart';
 import '../widgets/receipt_preview_dialog.dart';
+import 'non_stock_bill_screen.dart';
 
 class PosBillingScreen extends StatefulWidget {
   const PosBillingScreen({super.key});
@@ -638,6 +640,14 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
       return;
     }
 
+    if (_paymentMode == PaymentMode.bank && !state.isFullAccess) {
+      await showFullAccessRequiredDialog(
+        context,
+        featureName: s.bankPayment,
+      );
+      return;
+    }
+
     final total = _grandTotal;
     double paid = total;
     if (_paymentMode == PaymentMode.credit) {
@@ -764,7 +774,8 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
 
     final grandTotal = _grandTotal;
     final double balanceDue;
-    if (_paymentMode == PaymentMode.cash) {
+    if (_paymentMode == PaymentMode.cash ||
+        _paymentMode == PaymentMode.bank) {
       balanceDue = 0.0;
     } else if (_paymentMode == PaymentMode.credit) {
       balanceDue = grandTotal;
@@ -781,6 +792,20 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(s.posTitle),
+        actions: [
+          TextButton.icon(
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => const NonStockBillScreen(),
+                ),
+              );
+            },
+            icon: const Icon(Icons.note_add_outlined, size: 18),
+            label: Text(s.t('තොග රහිත බිල', 'Non-Stock')),
+          ),
+        ],
       ),
       body: ListView(
         padding: const EdgeInsets.all(14),
@@ -1212,28 +1237,84 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
                   ),
                   const SizedBox(height: 10),
                   SegmentedButton<PaymentMode>(
+                    showSelectedIcon: false,
                     segments: [
                       ButtonSegment(
                         value: PaymentMode.cash,
                         label: Text(s.t('Cash', 'Cash')),
-                        icon: const Icon(Icons.payments_outlined),
+                        icon: const Icon(Icons.payments_outlined, size: 16),
+                      ),
+                      ButtonSegment(
+                        value: PaymentMode.bank,
+                        label: Text(s.t('Bank', 'Bank')),
+                        icon: Icon(
+                          state.isFullAccess
+                              ? Icons.account_balance_outlined
+                              : Icons.lock_outline,
+                          size: 16,
+                        ),
                       ),
                       ButtonSegment(
                         value: PaymentMode.credit,
                         label: Text(s.t('Credit', 'Credit')),
-                        icon: const Icon(Icons.credit_score_outlined),
+                        icon: const Icon(Icons.credit_score_outlined, size: 16),
                       ),
                       ButtonSegment(
                         value: PaymentMode.partial,
                         label: Text(s.t('Partial', 'Partial')),
-                        icon: const Icon(Icons.pie_chart_outline),
+                        icon: const Icon(Icons.pie_chart_outline, size: 16),
                       ),
                     ],
                     selected: {_paymentMode},
                     onSelectionChanged: (val) {
-                      setState(() => _paymentMode = val.first);
+                      final next = val.first;
+                      if (next == PaymentMode.bank && !state.isFullAccess) {
+                        showFullAccessRequiredDialog(
+                          context,
+                          featureName: s.bankPayment,
+                        );
+                        return;
+                      }
+                      setState(() => _paymentMode = next);
                     },
                   ),
+                  if (_paymentMode == PaymentMode.bank) ...[
+                    const SizedBox(height: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Theme.of(context)
+                            .colorScheme
+                            .primaryContainer
+                            .withValues(alpha: 0.35),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.account_balance_outlined,
+                            size: 16,
+                            color: Theme.of(context).colorScheme.primary,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              state.settings.hasBankDetails
+                                  ? '${state.settings.bankName} • ${state.settings.bankAccountNumber}'
+                                  : s.t(
+                                      'බැංකු ගෙවීම තෝරා ඇත (සැකසුම් වල බැංකු විස්තර එක් කළ හැක).',
+                                      'Bank payment selected (configure Bank Details in Settings to print on bills).',
+                                    ),
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 12),
 
                   // Searchable Customer Selector

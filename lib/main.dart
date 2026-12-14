@@ -13,6 +13,7 @@ import 'screens/phone_signin_screen.dart';
 import 'screens/pos_billing_screen.dart';
 import 'screens/pre_setup_screen.dart';
 import 'screens/reports_screen.dart';
+import 'screens/user_agreement_screen.dart';
 import 'screens/vendors_screen.dart';
 import 'services/app_log_service.dart';
 import 'services/app_update_service.dart';
@@ -87,6 +88,8 @@ class _FruitWholesalePosAppState extends State<FruitWholesalePosApp>
     final Widget home;
     if (state.isLoading) {
       home = const _SplashScreen();
+    } else if (!state.settings.userAgreementAccepted) {
+      home = const UserAgreementScreen();
     } else if (!state.isPhoneSignedIn) {
       home = const PhoneSignInScreen();
     } else if (!state.settings.setupCompleted) {

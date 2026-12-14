@@ -89,6 +89,7 @@ class AppStrings {
   String get payCash => t('අත්පිට මුදලට (Cash)', 'On Cash');
   String get payCredit => t('ණයට (Credit)', 'Credit');
   String get payPartial => t('කොටසක් ගෙවීම (Partial)', 'Partial Payment');
+  String get payBank => t('බැංකු ගෙවීම (Bank)', 'Bank Transfer');
   String get selectCustomer => t('ගැනුම්කරු තෝරන්න', 'Select Customer');
   String get walkInCustomer => t('සාමාන්‍ය ගැනුම්කරු', 'Walk-in Customer');
   String get paidAmount => t('ගෙවූ මුදල', 'Paid Amount');
@@ -395,4 +396,24 @@ class AppStrings {
   String get tapTileForHistory => t('ඉතිහාසය බැලීමට කාඩ්පත ක්ලික් කරන්න', 'Tap any tile to view history');
   String get stockPriceLabel => t('ඒකක මිල (Rs.)', 'Stock Price (Rs.)');
   String get commissionPriceLabel => t('කොමිස් මුදල (Rs.)', 'Commission (Rs.)');
+
+  // v1.1.5 Split Settlement, User Agreement, Today Full Bills, Bank Payment, Branding Footer, Non-Stock Bill
+  String get splitAll => t('සියල්ල (All)', 'All');
+  String get splitByDate => t('දිනය අනුව', 'By Date');
+  String get splitCustom => t('තෝරාගත් තොග', 'Custom Stock');
+  String get userAgreementTitle => t('පරිශීලක ගිවිසුම (User Agreement)', 'User Agreement & Terms of Use');
+  String get acceptAndContinue => t('එකඟ වී ඉදිරියට යන්න', 'Accept & Continue');
+  String get todayFullBills => t('අද සියලු බිල්පත්', "Today's Full Bills");
+  String get bankDetailsTitle => t('බැංකු ගිණුම් තොරතුරු (Bank Details)', 'Bank Details');
+  String get bankNameLabel => t('බැංකුවේ නම', 'Bank Name');
+  String get bankAccountNameLabel => t('ගිණුම් හිමියාගේ නම', 'Account Holder Name');
+  String get bankAccountNumberLabel => t('ගිණුම් අංකය', 'Account Number');
+  String get bankBranchLabel => t('ශාඛාව (Branch)', 'Branch');
+  String get showBankOnBill => t('බිල්පතේ බැංකු විස්තර පෙන්වන්න', 'Show Bank Details on Bill');
+  String get showBrandingFooterLabel => t('App ප්‍රචාරක පාදක සටහන පෙන්වන්න ("Fruit Wholesale POS by Harshana")', 'Show App Branding Footer ("Fruit Wholesale POS by Harshana")');
+  String get nonStockBillTitle => t('තොග-රහිත බිල (Non-Stock Bill)', 'Non-Stock Bill (Quick Print)');
+  String get nonStockBillHint => t('මෙය තොග හෝ විකුණුම් පද්ධතියට බලපාන්නේ නැත (බිල් අංකයක් නොමැත)', 'Does not affect stock or sales records • Prints without Invoice No');
+  String get bankSalesLabel => t('බැංකු විකුණුම් (Bank)', 'Bank Sales');
+  String get bankSales => bankSalesLabel;
+  String get bankPayment => t('බැංකු ගෙවීම (Bank)', 'Bank Payment');
 }

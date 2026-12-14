@@ -49,6 +49,13 @@ class SettingsService {
   static const _kIsMainDevice = 'is_main_device';
   static const _kLastCrossDeviceSyncAt = 'last_cross_device_sync_at';
   static const _kQuickActions = 'quick_actions';
+  static const _kUserAgreementAccepted = 'user_agreement_accepted';
+  static const _kShowBrandingFooter = 'show_branding_footer';
+  static const _kBankName = 'bank_name';
+  static const _kBankAccountName = 'bank_account_name';
+  static const _kBankAccountNumber = 'bank_account_number';
+  static const _kBankBranch = 'bank_branch';
+  static const _kShowBankDetailsOnBill = 'show_bank_details_on_bill';
   static const _kAutoRefreshSeconds = 'auto_refresh_seconds';
   static const _kSetupCompleted = 'setup_completed';
   static const _kSignedInPhone = 'signed_in_phone';
@@ -134,6 +141,13 @@ class SettingsService {
       lastCrossDeviceSyncAt: prefs.getString(_kLastCrossDeviceSyncAt) ?? '',
       quickActions: prefs.getStringList(_kQuickActions) ??
           ShopSettings.defaultQuickActions,
+      userAgreementAccepted: prefs.getBool(_kUserAgreementAccepted) ?? false,
+      showBrandingFooter: prefs.getBool(_kShowBrandingFooter) ?? false,
+      bankName: prefs.getString(_kBankName) ?? '',
+      bankAccountName: prefs.getString(_kBankAccountName) ?? '',
+      bankAccountNumber: prefs.getString(_kBankAccountNumber) ?? '',
+      bankBranch: prefs.getString(_kBankBranch) ?? '',
+      showBankDetailsOnBill: prefs.getBool(_kShowBankDetailsOnBill) ?? true,
       autoRefreshSeconds: prefs.getInt(_kAutoRefreshSeconds) ?? 0,
       setupCompleted: setupCompleted,
       signedInPhone: prefs.getString(_kSignedInPhone) ?? '',
@@ -205,6 +219,13 @@ class SettingsService {
       settings.lastCrossDeviceSyncAt,
     );
     await prefs.setStringList(_kQuickActions, settings.quickActions);
+    await prefs.setBool(_kUserAgreementAccepted, settings.userAgreementAccepted);
+    await prefs.setBool(_kShowBrandingFooter, settings.showBrandingFooter);
+    await prefs.setString(_kBankName, settings.bankName);
+    await prefs.setString(_kBankAccountName, settings.bankAccountName);
+    await prefs.setString(_kBankAccountNumber, settings.bankAccountNumber);
+    await prefs.setString(_kBankBranch, settings.bankBranch);
+    await prefs.setBool(_kShowBankDetailsOnBill, settings.showBankDetailsOnBill);
     await prefs.setInt(_kAutoRefreshSeconds, settings.autoRefreshSeconds);
     await prefs.setBool(_kSetupCompleted, settings.setupCompleted);
     await prefs.setString(_kSignedInPhone, settings.signedInPhone);
@@ -269,7 +290,8 @@ class SettingsService {
   }
 
   static int _normalizeRecentLimit(int raw) {
-    if (raw == 5 || raw == 10 || raw == 20) return raw;
+    if (raw == 0 || raw == 5 || raw == 10 || raw == 20) return raw;
+    if (raw < 0) return 0;
     if (raw <= 5) return 5;
     if (raw <= 10) return 10;
     return 20;

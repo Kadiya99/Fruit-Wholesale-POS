@@ -21,6 +21,7 @@ import '../services/firebase_license_service.dart';
 import '../services/firebase_sync_service.dart';
 import '../services/google_drive_backup_service.dart';
 import '../services/license_service.dart';
+import '../services/receipt_renderer.dart';
 import '../services/settings_service.dart';
 
 class AppState extends ChangeNotifier {
@@ -111,7 +112,7 @@ class AppState extends ChangeNotifier {
     final fbReady = await FirebaseSyncService.ensureInitialized();
     AppLogService.instance.info(
       'System',
-      'App started (v1.1.4_patch_02)',
+      'App started (v1.1.5)',
       details:
           'DeviceID: $_deviceId | Plan: ${isFullAccess ? 'Full Access' : 'Free Tier'} | Firebase: ${fbReady ? (firebaseProjectId ?? 'Connected') : 'Not configured'}${_appSignatureSha1.isNotEmpty ? ' | SHA-1: $_appSignatureSha1' : ''}',
     );
@@ -201,6 +202,7 @@ class AppState extends ChangeNotifier {
       deviceId: _deviceId,
       licenseKey: _settings.licenseKey,
     );
+    ReceiptRenderer.activeIsFullAccess = _licenseResult.isFullAccess;
   }
 
   void _configureAutoRefreshTimer() {
@@ -830,7 +832,14 @@ class AppState extends ChangeNotifier {
 
   // -------------------- SETTINGS --------------------
 
+  Future<void> acceptUserAgreement() async {
+    _settings = _settings.copyWith(userAgreementAccepted: true);
+    await _settingsService.saveSettings(_settings);
+    notifyListeners();
+  }
+
   Future<void> updateSettings(ShopSettings updated) async {
+    final prev = _settings;
     ShopSettings effective = updated;
     if (!isFullAccess) {
       final singlePhone = effective.phones
@@ -850,6 +859,20 @@ class AppState extends ChangeNotifier {
         buttonRadius: 10,
       );
     }
+    final sharedProfileChanged = prev.shopNameSi != effective.shopNameSi ||
+        prev.shopNameEn != effective.shopNameEn ||
+        prev.address != effective.address ||
+        prev.phones.join('|') != effective.phones.join('|') ||
+        prev.commissionPercent != effective.commissionPercent ||
+        prev.receiptFooterSi != effective.receiptFooterSi ||
+        prev.receiptFooterEn != effective.receiptFooterEn ||
+        prev.showBrandingFooter != effective.showBrandingFooter ||
+        prev.bankName != effective.bankName ||
+        prev.bankAccountName != effective.bankAccountName ||
+        prev.bankAccountNumber != effective.bankAccountNumber ||
+        prev.bankBranch != effective.bankBranch ||
+        prev.showBankDetailsOnBill != effective.showBankDetailsOnBill;
+
     _settings = effective;
     _recomputeLicense();
     if (!isFullAccess || !effective.appLockEnabled) {
@@ -859,7 +882,7 @@ class AppState extends ChangeNotifier {
     _configureAutoRefreshTimer();
     _configureCrossSyncPollTimer();
     notifyListeners();
-    _triggerBackgroundFirebaseSync(includeCrossDevice: false);
+    _triggerBackgroundFirebaseSync(includeCrossDevice: sharedProfileChanged);
   }
 
   Future<void> toggleLanguage() async {
@@ -939,8 +962,9 @@ class AppState extends ChangeNotifier {
 
   Future<String> getNextBatchCode({
     StockSource source = StockSource.vendor,
+    String? vendorName,
   }) =>
-      _db.generateNextBatchCode(source: source);
+      _db.generateNextBatchCode(source: source, vendorName: vendorName);
 
   Future<void> addBatch({
     required String batchCode,
@@ -1003,6 +1027,7 @@ class AppState extends ChangeNotifier {
     required double transportCharge,
     String notes = '',
     List<SaleItem>? editedItems,
+    Set<int>? onlyItemIds,
   }) async {
     if (!isFullAccess) {
       throw StateError('Vendor Settlement requires Full Access.');
@@ -1014,6 +1039,7 @@ class AppState extends ChangeNotifier {
       transportCharge: transportCharge,
       notes: notes,
       editedItems: editedItems,
+      onlyItemIds: onlyItemIds,
     );
     await refreshAll();
     _triggerBackgroundFirebaseSync();
@@ -1101,10 +1127,15 @@ class AppState extends ChangeNotifier {
     final commissionTotal =
         items.fold<double>(0.0, (sum, i) => sum + i.commissionAmount);
 
+    final effectiveMode =
+        (paymentMode == PaymentMode.bank && !isFullAccess)
+            ? PaymentMode.cash
+            : paymentMode;
     final double actualPaid;
     final double balance;
-    switch (paymentMode) {
+    switch (effectiveMode) {
       case PaymentMode.cash:
+      case PaymentMode.bank:
         actualPaid = total;
         balance = 0.0;
         break;
@@ -1122,7 +1153,7 @@ class AppState extends ChangeNotifier {
       invoiceNo: invoiceNo,
       customerId: customer?.id,
       customerName: customer?.displayLabel ?? walkInName,
-      paymentMode: paymentMode,
+      paymentMode: effectiveMode,
       laborCharge: effectiveLabor,
       transportCharge: effectiveTransport,
       discount: effectiveDiscount,

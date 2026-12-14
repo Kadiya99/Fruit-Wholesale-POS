@@ -68,6 +68,7 @@ class BackupService {
         signedInPhone: currentSettings.signedInPhone,
         phoneSignInCompleted: currentSettings.phoneSignInCompleted,
         licenseKey: currentSettings.licenseKey,
+        userAgreementAccepted: currentSettings.userAgreementAccepted,
         crossDeviceSyncEnabled: currentSettings.crossDeviceSyncEnabled,
         isMainDevice: currentSettings.isMainDevice,
         lastCrossDeviceSyncAt: currentSettings.lastCrossDeviceSyncAt,

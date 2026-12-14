@@ -20,6 +20,7 @@ import 'lock_screen.dart';
 import 'logs_screen.dart';
 import 'phone_signin_screen.dart';
 import 'pre_setup_screen.dart';
+import 'user_agreement_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -64,6 +65,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late int _firebaseSyncBillInterval;
   late TextEditingController _customHexCtrl;
   late TextEditingController _customBillIntervalCtrl;
+  late TextEditingController _bankNameCtrl;
+  late TextEditingController _bankAccNameCtrl;
+  late TextEditingController _bankAccNoCtrl;
+  late TextEditingController _bankBranchCtrl;
+  late bool _showBankDetailsOnBill;
+  late bool _showBrandingFooter;
   bool _customIntervalMode = false;
   bool _initialized = false;
 
@@ -118,6 +125,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _customBillIntervalCtrl = TextEditingController(
         text: settings.firebaseSyncBillInterval.toString(),
       );
+      _bankNameCtrl = TextEditingController(text: settings.bankName);
+      _bankAccNameCtrl = TextEditingController(text: settings.bankAccountName);
+      _bankAccNoCtrl = TextEditingController(text: settings.bankAccountNumber);
+      _bankBranchCtrl = TextEditingController(text: settings.bankBranch);
+      _showBankDetailsOnBill = settings.showBankDetailsOnBill;
+      _showBrandingFooter = settings.showBrandingFooter;
       _customIntervalMode = ![1, 3, 5].contains(_firebaseSyncBillInterval);
       _initialized = true;
       _loadGoogleAccountStatus();
@@ -151,6 +164,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _portCtrl.dispose();
     _customHexCtrl.dispose();
     _customBillIntervalCtrl.dispose();
+    _bankNameCtrl.dispose();
+    _bankAccNameCtrl.dispose();
+    _bankAccNoCtrl.dispose();
+    _bankBranchCtrl.dispose();
     super.dispose();
   }
 
@@ -190,6 +207,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _firebaseSyncBillInterval = settings.firebaseSyncBillInterval;
     _customHexCtrl.text = settings.themeColorHex;
     _customBillIntervalCtrl.text = settings.firebaseSyncBillInterval.toString();
+    _bankNameCtrl.text = settings.bankName;
+    _bankAccNameCtrl.text = settings.bankAccountName;
+    _bankAccNoCtrl.text = settings.bankAccountNumber;
+    _bankBranchCtrl.text = settings.bankBranch;
+    _showBankDetailsOnBill = settings.showBankDetailsOnBill;
+    _showBrandingFooter = settings.showBrandingFooter;
     _customIntervalMode = ![1, 3, 5].contains(_firebaseSyncBillInterval);
   }
 
@@ -243,6 +266,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
       buttonRadius: _buttonRadius.clamp(0, 28),
       recentBillsLimit: _recentBillsLimit,
       firebaseSyncBillInterval: _firebaseSyncBillInterval.clamp(1, 1000),
+      showBrandingFooter: state.isFullAccess
+          ? _showBrandingFooter
+          : state.settings.showBrandingFooter,
+      bankName: state.isFullAccess
+          ? _bankNameCtrl.text.trim()
+          : state.settings.bankName,
+      bankAccountName: state.isFullAccess
+          ? _bankAccNameCtrl.text.trim()
+          : state.settings.bankAccountName,
+      bankAccountNumber: state.isFullAccess
+          ? _bankAccNoCtrl.text.trim()
+          : state.settings.bankAccountNumber,
+      bankBranch: state.isFullAccess
+          ? _bankBranchCtrl.text.trim()
+          : state.settings.bankBranch,
+      showBankDetailsOnBill: state.isFullAccess
+          ? _showBankDetailsOnBill
+          : state.settings.showBankDetailsOnBill,
     );
     await state.updateSettings(updated);
     if (showToast && mounted) {
@@ -1414,11 +1455,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   const SizedBox(height: 8),
                   SegmentedButton<int>(
                     segments: [
-                      ButtonSegment(value: 5, label: Text('5 ${s.billsSuffix}')),
+                      const ButtonSegment(value: 5, label: Text('5')),
+                      const ButtonSegment(value: 10, label: Text('10')),
+                      const ButtonSegment(value: 20, label: Text('20')),
                       ButtonSegment(
-                          value: 10, label: Text('10 ${s.billsSuffix}')),
-                      ButtonSegment(
-                          value: 20, label: Text('20 ${s.billsSuffix}')),
+                          value: 0, label: Text(s.t('අද සියල්ල', 'Today All'))),
                     ],
                     selected: {_recentBillsLimit},
                     onSelectionChanged: (sel) {
@@ -1451,8 +1492,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ('stock_in', s.stockIn),
                         ('settle_credit', s.settleCredit),
                         ('vendor_settlement', s.vendorSettlement),
+                        ('non_stock_bill', s.t('තොග-රහිත බිල', 'Non-Stock Bill')),
+                        ('other_payments', s.laborPayment),
+                        ('add_vendor', s.addVendor),
+                        ('add_customer', s.addCustomer),
                         ('return_item', s.returnItem),
                         ('reports', s.navReports),
+                        ('settings', s.navSettings),
+                        ('sync_now', s.syncDevicesNow),
                       ])
                         FilterChip(
                           label: Text(qa.$2),
@@ -1849,7 +1896,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                     ),
                   ),
-                  const SizedBox(height: 10),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      s.showBrandingFooterLabel,
+                      style: const TextStyle(fontSize: 13),
+                    ),
+                    value: _showBrandingFooter,
+                    onChanged: (v) {
+                      setState(() => _showBrandingFooter = v);
+                      state.updateSettings(
+                        settings.copyWith(showBrandingFooter: v),
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 6),
                   OutlinedButton.icon(
                     onPressed: _openInteractiveTestPrintPreview,
                     icon: const Icon(Icons.preview_outlined),
@@ -1859,6 +1920,76 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
             ),
           ),
+
+          const SizedBox(height: 12),
+
+          // Bank Details (Full Access Only)
+          if (!isFull)
+            LockedFeatureCard(
+              title: s.bankDetailsTitle,
+              icon: Icons.account_balance_outlined,
+            )
+          else
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      s.bankDetailsTitle,
+                      style: Theme.of(context)
+                          .textTheme
+                          .titleMedium
+                          ?.copyWith(fontWeight: FontWeight.bold),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: _bankNameCtrl,
+                      decoration: InputDecoration(
+                        labelText: s.bankNameLabel,
+                        border: const OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: _bankAccNameCtrl,
+                      decoration: InputDecoration(
+                        labelText: s.bankAccountNameLabel,
+                        border: const OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: _bankAccNoCtrl,
+                      decoration: InputDecoration(
+                        labelText: s.bankAccountNumberLabel,
+                        border: const OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: _bankBranchCtrl,
+                      decoration: InputDecoration(
+                        labelText: s.bankBranchLabel,
+                        border: const OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(s.showBankOnBill),
+                      value: _showBankDetailsOnBill,
+                      onChanged: (v) =>
+                          setState(() => _showBankDetailsOnBill = v),
+                    ),
+                  ],
+                ),
+              ),
+            ),
 
           const SizedBox(height: 12),
 
@@ -2792,10 +2923,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ),
 
+          const SizedBox(height: 12),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.gavel_outlined),
+              title: Text(s.userAgreementTitle),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => const UserAgreementScreen(viewOnly: true),
+                  ),
+                );
+              },
+            ),
+          ),
           const SizedBox(height: 16),
           Center(
             child: Text(
-              '${s.appTitle} • v1.1.4_patch_02',
+              '${s.appTitle} • v1.1.5',
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ),

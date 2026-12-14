@@ -68,13 +68,27 @@ class ShopSettings {
   final bool isMainDevice;
   final String lastCrossDeviceSyncAt;
   final List<String> quickActions;
+  final bool userAgreementAccepted;
+  final bool showBrandingFooter; // Full Access toggle for "Fruit Wholesale POS by Harshana / Contact +94750750651"
+  final String bankName;
+  final String bankAccountName;
+  final String bankAccountNumber;
+  final String bankBranch;
+  final bool showBankDetailsOnBill;
   final int autoRefreshSeconds; // 0 = Off, 15, 30, 60, 300
+
+  bool get hasBankDetails =>
+      bankName.trim().isNotEmpty ||
+      bankAccountName.trim().isNotEmpty ||
+      bankAccountNumber.trim().isNotEmpty ||
+      bankBranch.trim().isNotEmpty;
 
   static const List<String> defaultQuickActions = [
     'new_sale',
     'stock_in',
     'settle_credit',
     'vendor_settlement',
+    'non_stock_bill',
     'return_item',
     'reports',
   ];
@@ -126,6 +140,13 @@ class ShopSettings {
     this.isMainDevice = true,
     this.lastCrossDeviceSyncAt = '',
     this.quickActions = defaultQuickActions,
+    this.userAgreementAccepted = false,
+    this.showBrandingFooter = false,
+    this.bankName = '',
+    this.bankAccountName = '',
+    this.bankAccountNumber = '',
+    this.bankBranch = '',
+    this.showBankDetailsOnBill = true,
     this.autoRefreshSeconds = 0,
     this.setupCompleted = true,
     this.signedInPhone = '',
@@ -204,6 +225,13 @@ class ShopSettings {
     bool? isMainDevice,
     String? lastCrossDeviceSyncAt,
     List<String>? quickActions,
+    bool? userAgreementAccepted,
+    bool? showBrandingFooter,
+    String? bankName,
+    String? bankAccountName,
+    String? bankAccountNumber,
+    String? bankBranch,
+    bool? showBankDetailsOnBill,
     int? autoRefreshSeconds,
     bool? setupCompleted,
     String? signedInPhone,
@@ -262,6 +290,15 @@ class ShopSettings {
       lastCrossDeviceSyncAt:
           lastCrossDeviceSyncAt ?? this.lastCrossDeviceSyncAt,
       quickActions: quickActions ?? this.quickActions,
+      userAgreementAccepted:
+          userAgreementAccepted ?? this.userAgreementAccepted,
+      showBrandingFooter: showBrandingFooter ?? this.showBrandingFooter,
+      bankName: bankName ?? this.bankName,
+      bankAccountName: bankAccountName ?? this.bankAccountName,
+      bankAccountNumber: bankAccountNumber ?? this.bankAccountNumber,
+      bankBranch: bankBranch ?? this.bankBranch,
+      showBankDetailsOnBill:
+          showBankDetailsOnBill ?? this.showBankDetailsOnBill,
       autoRefreshSeconds: autoRefreshSeconds ?? this.autoRefreshSeconds,
       setupCompleted: setupCompleted ?? this.setupCompleted,
       signedInPhone: signedInPhone ?? this.signedInPhone,
@@ -311,6 +348,13 @@ class ShopSettings {
       'recent_bills_limit': recentBillsLimit,
       'firebase_sync_bill_interval': firebaseSyncBillInterval,
       'quick_actions': quickActions,
+      'user_agreement_accepted': userAgreementAccepted,
+      'show_branding_footer': showBrandingFooter,
+      'bank_name': bankName,
+      'bank_account_name': bankAccountName,
+      'bank_account_number': bankAccountNumber,
+      'bank_branch': bankBranch,
+      'show_bank_details_on_bill': showBankDetailsOnBill,
       'auto_refresh_seconds': autoRefreshSeconds,
       'setup_completed': setupCompleted,
       'firebase_auto_sync_enabled': firebaseAutoSyncEnabled,
@@ -387,6 +431,15 @@ class ShopSettings {
               .where((e) => e.isNotEmpty)
               .toList()
           : defaultQuickActions,
+      userAgreementAccepted:
+          (map['user_agreement_accepted'] as bool?) ?? false,
+      showBrandingFooter: (map['show_branding_footer'] as bool?) ?? false,
+      bankName: (map['bank_name'] as String?) ?? '',
+      bankAccountName: (map['bank_account_name'] as String?) ?? '',
+      bankAccountNumber: (map['bank_account_number'] as String?) ?? '',
+      bankBranch: (map['bank_branch'] as String?) ?? '',
+      showBankDetailsOnBill:
+          (map['show_bank_details_on_bill'] as bool?) ?? true,
       autoRefreshSeconds:
           (map['auto_refresh_seconds'] as num?)?.toInt() ?? 0,
       setupCompleted: (map['setup_completed'] as bool?) ?? true,
@@ -396,7 +449,9 @@ class ShopSettings {
   }
 
   static int _normalizeRecentBillsLimit(int raw) {
-    if (raw == 5 || raw == 10 || raw == 20) return raw;
+    // 0 = Today's Full Bills
+    if (raw == 0 || raw == 5 || raw == 10 || raw == 20) return raw;
+    if (raw < 0) return 0;
     if (raw <= 5) return 5;
     if (raw <= 10) return 10;
     return 20;

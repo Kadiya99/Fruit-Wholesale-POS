@@ -31,7 +31,7 @@ class AppReleaseInfo {
 /// Checks GitHub Releases (`Kadiya99/Fruit-Wholesale-POS`), downloads release APKs
 /// with progress reporting, and triggers Android's native Package Installer.
 class AppUpdateService {
-  static const String currentVersion = '1.1.4_patch_02';
+  static const String currentVersion = '1.1.5';
   static const String githubRepo = 'Kadiya99/Fruit-Wholesale-POS';
   static const _channel = MethodChannel('com.fruitpos/app_updater');
 
@@ -70,17 +70,18 @@ class AppUpdateService {
     ];
   }
 
-  /// Queries GitHub Releases for the latest version.
-  /// Returns `AppReleaseInfo` if a release exists, or throws on network error if `silent` is false.
+  /// Queries GitHub Releases (all published releases including patch releases)
+  /// and selects the highest semantic+patch version so patch_03+ releases are never missed.
   static Future<AppReleaseInfo?> checkLatestRelease({bool silent = true}) async {
     try {
       final uri = Uri.parse(
-        'https://api.github.com/repos/$githubRepo/releases/latest',
+        'https://api.github.com/repos/$githubRepo/releases?per_page=15',
       );
       final res = await http.get(
         uri,
         headers: const {
           'Accept': 'application/vnd.github+json',
+          'Cache-Control': 'no-cache',
           'User-Agent': 'FruitWholesalePOS/$currentVersion',
         },
       ).timeout(const Duration(seconds: 10));
@@ -91,47 +92,64 @@ class AppUpdateService {
         return null;
       }
 
-      final map = jsonDecode(res.body);
-      if (map is! Map<String, dynamic>) return null;
+      final decoded = jsonDecode(res.body);
+      final List<Map<String, dynamic>> candidates = [];
+      if (decoded is List) {
+        for (final entry in decoded) {
+          if (entry is Map && entry['draft'] != true) {
+            candidates.add(Map<String, dynamic>.from(entry));
+          }
+        }
+      } else if (decoded is Map<String, dynamic> && decoded['draft'] != true) {
+        candidates.add(decoded);
+      }
+      if (candidates.isEmpty) return null;
 
-      final tag = (map['tag_name'] as String?)?.trim() ?? '';
-      final cleanVer = tag.replaceFirst(RegExp(r'^[vV]'), '');
-      final notes = (map['body'] as String?)?.trim() ?? '';
-      final htmlUrl = (map['html_url'] as String?)?.trim() ??
-          'https://github.com/$githubRepo/releases';
+      AppReleaseInfo? best;
+      for (final map in candidates) {
+        final tag = (map['tag_name'] as String?)?.trim() ?? '';
+        if (tag.isEmpty) continue;
+        final cleanVer = tag.replaceFirst(RegExp(r'^[vV]'), '');
+        final notes = (map['body'] as String?)?.trim() ?? '';
+        final htmlUrl = (map['html_url'] as String?)?.trim() ??
+            'https://github.com/$githubRepo/releases';
 
-      String? apkUrl;
-      String? apkName;
-      int? apkSize;
-      final assets = map['assets'];
-      if (assets is List) {
-        for (final a in assets) {
-          if (a is Map) {
-            final name = (a['name'] as String?) ?? '';
-            if (name.toLowerCase().endsWith('.apk')) {
-              apkUrl = a['browser_download_url'] as String?;
-              apkName = name;
-              apkSize = (a['size'] as num?)?.toInt();
-              break;
+        String? apkUrl;
+        String? apkName;
+        int? apkSize;
+        final assets = map['assets'];
+        if (assets is List) {
+          for (final a in assets) {
+            if (a is Map) {
+              final name = (a['name'] as String?) ?? '';
+              if (name.toLowerCase().endsWith('.apk')) {
+                apkUrl = a['browser_download_url'] as String?;
+                apkName = name;
+                apkSize = (a['size'] as num?)?.toInt();
+                break;
+              }
             }
           }
         }
+
+        final info = AppReleaseInfo(
+          version: cleanVer.isNotEmpty ? cleanVer : tag,
+          tagName: tag,
+          releaseNotes: notes,
+          htmlUrl: htmlUrl,
+          apkDownloadUrl: apkUrl,
+          apkFileName: apkName,
+          apkSizeBytes: apkSize,
+        );
+        if (best == null || compareVersions(info.version, best.version) > 0) {
+          best = info;
+        }
       }
 
-      final info = AppReleaseInfo(
-        version: cleanVer.isNotEmpty ? cleanVer : tag,
-        tagName: tag,
-        releaseNotes: notes,
-        htmlUrl: htmlUrl,
-        apkDownloadUrl: apkUrl,
-        apkFileName: apkName,
-        apkSizeBytes: apkSize,
-      );
-
-      if (compareVersions(info.version, currentVersion) > 0) {
-        latestAvailable = info;
+      if (best != null && compareVersions(best.version, currentVersion) > 0) {
+        latestAvailable = best;
       }
-      return info;
+      return best;
     } catch (e) {
       AppLogService.instance.warn(
         'Updater',

@@ -4,6 +4,39 @@ All notable changes to **Fruit Wholesale POS (Android)** are documented in this 
 
 ---
 
+## [v1.1.5] — 2026-12-14 (Build `1.1.5+9`)
+
+### ✨ New Features & Improvements
+- **Split Vendor Bill in Vendor Settlement**:
+  - Choose **All Unsettled**, **Split by Stock Date**, or **Custom Stock Selection** (per-item checkboxes) when settling a vendor. Unselected items remain unsettled for separate settlement bills. Works together with **Keep Current / Edit**.
+- **Non-Stock Bill Print Option**:
+  - New standalone **Non-Stock Quick Bill** screen accessible from POS Billing & Dashboard Quick Actions with editable **Item Name**, **Quantity**, **Price**, and **Box Count**. Prints directly with **no invoice number** and does not affect stock or financial records.
+- **Bank Payment Mode & Bank Details (Full Access Only)**:
+  - Added **Bank** payment option in POS Billing (Full Access only) and **Bank Sales** tracking in Daily Sales Reports.
+  - Added **Bank Details** configuration in Settings (`Bank Name`, `Account Holder`, `Account Number`, `Branch`, and `Always Print Bank Details on Bills`). Bank details auto-print on Bank bills.
+- **User Agreement Confirmation on First Launch**:
+  - Added mandatory **User Agreement & Terms of Use** confirmation screen when first opening the app (also viewable anytime from Settings).
+- **Recent Bills: Today's Full Bills Mode**:
+  - Added **Today's Full Bills** toggle in Dashboard Recent Bills and in Settings (`5 / 10 / 20 / Today's Full Bills`) to view every bill issued today without truncation.
+- **Smart Batch ID Format (`VendorName-MM/DD-NN`)**:
+  - Batch IDs now automatically format as `VendorName-MM/DD-NN` (e.g., `UG-12/14-03` for Vendor `UG`'s 3rd stock entry on Dec 14) and auto-refresh when switching or adding a Vendor.
+- **Expanded Quick Actions**:
+  - Added more customizable Quick Actions in Settings & Dashboard: **Non-Stock Bill**, **Other Payments**, **Add Vendor**, **Add Customer**, **Settings**, and **Sync Now**.
+- **Receipt Footer Rules (Free Tier vs Full Access)**:
+  - Custom receipt footer is now strictly **Full Access only**.
+  - **Free Tier** receipts automatically display:
+    `Fruit Wholesale POS by Harshana` / `Contact +94750750651`.
+  - **Full Access** users can enable or disable this app branding footer in **Settings**.
+- **Complex v2 Offline License Keys**:
+  - Upgraded license keys to high-entropy **v2 format** (`FW2-YYYYMMDD-XXXX-XXXX-XXXX-XXXX-CC`) with 2-round SHA-256 + Base32 + checksum while remaining 100% backward-compatible with v1 legacy keys.
+
+### 🐛 Bug Fixes
+- **Same-Day Credit Settlement Accounting**: When customer credit issued today is settled on the same day, the settled amount is automatically removed from **Credit Given** and moved to **Cash Sales** (without double-counting **Cash in Hand**).
+- **2nd Phone Number Cross-Device Sync Fix**: Adding or editing a 2nd phone number (or shop profile / bank details / footer) on Android now pushes automatically via Cross-Device Sync to Windows (and vice versa).
+- **GitHub Patch Update Checker Fix**: Fixed Check for Updates querying `/releases/latest` (which missed patch releases like `v1.1.4_patch_03`). Now scans `/releases?per_page=15` with `Cache-Control: no-cache` and selects the highest semantic+patch release.
+
+---
+
 ## [v1.1.4_patch_02] — 2026-12-13 (Build `1.1.4+8`)
 
 ### ✨ New Features & Improvements
@@ -19,6 +52,8 @@ All notable changes to **Fruit Wholesale POS (Android)** are documented in this 
   - Added an **Open GitHub Releases** button directly inside the **Check for Updates** dialog.
 - **Themes Exclusive to Full Access**:
   - All Theme options (**Day / Dark / AMOLED**, **Theme Colors**, and **Button Shapes**) are now strictly gated to **Full Access** users.
+- **Security Policy (`SECURITY.md`)**:
+  - Added official `SECURITY.md` covering supported versions, responsible vulnerability reporting, offline storage, Firebase/Drive isolation, and PIN App Lock best practices.
 
 ---
 

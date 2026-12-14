@@ -14,6 +14,7 @@ import '../widgets/receipt_preview_dialog.dart';
 import '../widgets/shop_logo_avatar.dart';
 import '../widgets/update_dialog.dart';
 import 'logs_screen.dart';
+import 'non_stock_bill_screen.dart';
 import 'phone_signin_screen.dart';
 import 'returns_screen.dart';
 import 'settings_screen.dart';
@@ -38,6 +39,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   String _billSortField = 'date'; // 'date' | 'name' | 'invoice'
   bool _billSortAsc = false;
+  bool _todayFullBillsFilter = false;
 
   String _displayBillCustomer(Sale sale, AppStrings s) {
     final trimmed = sale.customerName.trim();
@@ -53,7 +55,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   List<Sale> _sortedRecentBills(List<Sale> raw, AppStrings s, int limit) {
-    final list = List<Sale>.from(raw);
+    final now = DateTime.now();
+    final todayOnly = _todayFullBillsFilter || limit == 0;
+    final list = todayOnly
+        ? raw
+            .where((sl) =>
+                sl.createdAt.year == now.year &&
+                sl.createdAt.month == now.month &&
+                sl.createdAt.day == now.day)
+            .toList()
+        : List<Sale>.from(raw);
     list.sort((a, b) {
       int cmp;
       switch (_billSortField) {
@@ -75,7 +86,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       }
       return _billSortAsc ? cmp : -cmp;
     });
-    return list.take(limit).toList();
+    return todayOnly ? list : list.take(limit).toList();
   }
 
   Future<void> _showKpiHistory(String metricKey) async {
@@ -542,6 +553,48 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     ),
                     label: Text(s.vendorSettlement),
                   ),
+                if (settings.quickActions.contains('non_stock_bill'))
+                  FilledButton.tonalIcon(
+                    onPressed: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                            builder: (_) => const NonStockBillScreen()),
+                      );
+                    },
+                    icon: const Icon(Icons.receipt_outlined),
+                    label: Text(s.t('තොග-රහිත බිල', 'Non-Stock Bill')),
+                  ),
+                if (settings.quickActions.contains('other_payments'))
+                  FilledButton.tonalIcon(
+                    onPressed: () {
+                      if (!state.isFullAccess) {
+                        showFullAccessRequiredDialog(
+                          context,
+                          featureName: s.laborPayment,
+                        );
+                        return;
+                      }
+                      widget.onNavigateTab(1);
+                    },
+                    icon: Icon(
+                      state.isFreeTier
+                          ? Icons.lock_outline
+                          : Icons.payments_outlined,
+                    ),
+                    label: Text(s.laborPayment),
+                  ),
+                if (settings.quickActions.contains('add_vendor'))
+                  FilledButton.tonalIcon(
+                    onPressed: () => widget.onNavigateTab(2),
+                    icon: const Icon(Icons.person_add_alt_1),
+                    label: Text(s.addVendor),
+                  ),
+                if (settings.quickActions.contains('add_customer'))
+                  FilledButton.tonalIcon(
+                    onPressed: () => widget.onNavigateTab(3),
+                    icon: const Icon(Icons.group_add_outlined),
+                    label: Text(s.addCustomer),
+                  ),
                 if (settings.quickActions.contains('return_item'))
                   FilledButton.tonalIcon(
                     onPressed: () {
@@ -560,156 +613,227 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     ),
                     label: Text(s.navReports),
                   ),
+                if (settings.quickActions.contains('settings'))
+                  OutlinedButton.icon(
+                    onPressed: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                            builder: (_) => const SettingsScreen()),
+                      );
+                    },
+                    icon: const Icon(Icons.settings_outlined),
+                    label: Text(s.navSettings),
+                  ),
+                if (settings.quickActions.contains('sync_now'))
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      if (!state.isFullAccess) {
+                        showFullAccessRequiredDialog(
+                          context,
+                          featureName: s.crossDeviceSyncTitle,
+                        );
+                        return;
+                      }
+                      try {
+                        await state.syncCrossDeviceNow();
+                        if (!context.mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(s.t('Sync සම්පූර්ණයි!', 'Synced!')),
+                            backgroundColor: Colors.green.shade700,
+                          ),
+                        );
+                      } catch (e) {
+                        if (!context.mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text('$e'),
+                            backgroundColor: Colors.red.shade700,
+                          ),
+                        );
+                      }
+                    },
+                    icon: Icon(
+                      state.isFreeTier
+                          ? Icons.lock_outline
+                          : Icons.cloud_sync_outlined,
+                    ),
+                    label: Text(s.syncDevicesNow),
+                  ),
               ],
             ),
 
             const SizedBox(height: 18),
 
             // Recent Bills
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  '${s.recentBills} (${state.recentSales.isEmpty ? 0 : (state.recentSales.length < settings.recentBillsLimit ? state.recentSales.length : settings.recentBillsLimit)}/${settings.recentBillsLimit})',
-                  style: Theme.of(context)
-                      .textTheme
-                      .titleMedium
-                      ?.copyWith(fontWeight: FontWeight.bold),
-                ),
-                IconButton.filledTonal(
-                  visualDensity: VisualDensity.compact,
-                  tooltip: _billSortAsc ? s.ascending : s.descending,
-                  icon: Icon(
-                    _billSortAsc ? Icons.arrow_upward : Icons.arrow_downward,
-                    size: 18,
-                  ),
-                  onPressed: () {
-                    setState(() => _billSortAsc = !_billSortAsc);
-                  },
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                ChoiceChip(
-                  label: Text(s.sortDate),
-                  selected: _billSortField == 'date',
-                  visualDensity: VisualDensity.compact,
-                  onSelected: (_) => setState(() => _billSortField = 'date'),
-                ),
-                ChoiceChip(
-                  label: Text(s.sortName),
-                  selected: _billSortField == 'name',
-                  visualDensity: VisualDensity.compact,
-                  onSelected: (_) => setState(() => _billSortField = 'name'),
-                ),
-                ChoiceChip(
-                  label: Text(s.sortInvoice),
-                  selected: _billSortField == 'invoice',
-                  visualDensity: VisualDensity.compact,
-                  onSelected: (_) => setState(() => _billSortField = 'invoice'),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            if (state.recentSales.isEmpty)
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Center(child: Text(s.noData)),
-                ),
-              )
-            else
-              ..._sortedRecentBills(
+            Builder(builder: (context) {
+              final visibleBills = _sortedRecentBills(
                 state.recentSales,
                 s,
                 settings.recentBillsLimit,
-              ).map((sale) {
-                final displayCustomer = _displayBillCustomer(sale, s);
-                return Card(
-                    margin: const EdgeInsets.only(bottom: 8),
-                    child: ListTile(
-                      leading: CircleAvatar(
-                        backgroundColor:
-                            Theme.of(context).colorScheme.primaryContainer,
-                        child: const Icon(Icons.receipt_long),
+              );
+              final showingTodayAll =
+                  _todayFullBillsFilter || settings.recentBillsLimit == 0;
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        showingTodayAll
+                            ? '${s.recentBills} (${s.todayFullBills}: ${visibleBills.length})'
+                            : '${s.recentBills} (${visibleBills.length}/${settings.recentBillsLimit})',
+                        style: Theme.of(context)
+                            .textTheme
+                            .titleMedium
+                            ?.copyWith(fontWeight: FontWeight.bold),
                       ),
-                      title: Text(
-                        '${sale.invoiceNo} • $displayCustomer',
-                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      IconButton.filledTonal(
+                        visualDensity: VisualDensity.compact,
+                        tooltip: _billSortAsc ? s.ascending : s.descending,
+                        icon: Icon(
+                          _billSortAsc
+                              ? Icons.arrow_upward
+                              : Icons.arrow_downward,
+                          size: 18,
+                        ),
+                        onPressed: () {
+                          setState(() => _billSortAsc = !_billSortAsc);
+                        },
                       ),
-                      subtitle: Text(
-                        '${_timeFmt.format(sale.createdAt)} • ${sale.items.length} ${s.t("අයිතම", "items")}',
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      ChoiceChip(
+                        label: Text(s.sortDate),
+                        selected: _billSortField == 'date',
+                        visualDensity: VisualDensity.compact,
+                        onSelected: (_) =>
+                            setState(() => _billSortField = 'date'),
                       ),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            crossAxisAlignment: CrossAxisAlignment.end,
+                      ChoiceChip(
+                        label: Text(s.sortName),
+                        selected: _billSortField == 'name',
+                        visualDensity: VisualDensity.compact,
+                        onSelected: (_) =>
+                            setState(() => _billSortField = 'name'),
+                      ),
+                      ChoiceChip(
+                        label: Text(s.sortInvoice),
+                        selected: _billSortField == 'invoice',
+                        visualDensity: VisualDensity.compact,
+                        onSelected: (_) =>
+                            setState(() => _billSortField = 'invoice'),
+                      ),
+                      FilterChip(
+                        label: Text(s.todayFullBills),
+                        selected: showingTodayAll,
+                        visualDensity: VisualDensity.compact,
+                        onSelected: (v) =>
+                            setState(() => _todayFullBillsFilter = v),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  if (visibleBills.isEmpty)
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Center(child: Text(s.noData)),
+                      ),
+                    )
+                  else
+                    ...visibleBills.map((sale) {
+                      final displayCustomer = _displayBillCustomer(sale, s);
+                      return Card(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        child: ListTile(
+                          leading: CircleAvatar(
+                            backgroundColor:
+                                Theme.of(context).colorScheme.primaryContainer,
+                            child: const Icon(Icons.receipt_long),
+                          ),
+                          title: Text(
+                            '${sale.invoiceNo} • $displayCustomer',
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                          subtitle: Text(
+                            '${_timeFmt.format(sale.createdAt)} • ${sale.items.length} ${s.t("අයිතම", "items")}',
+                          ),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
                             children: [
-                              Text(
-                                '${s.currency} ${_money.format(sale.totalAmount)}',
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.bold),
+                              Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  Text(
+                                    '${s.currency} ${_money.format(sale.totalAmount)}',
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.bold),
+                                  ),
+                                  if (sale.remainingBalance > 0.001)
+                                    Text(
+                                      '${s.t("ණය", "Due")}: ${_money.format(sale.remainingBalance)}',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: Colors.orange.shade800,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    )
+                                  else if (sale.isCreditSettled)
+                                    Text(
+                                      s.creditSettledBadge,
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: Colors.green.shade700,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                ],
                               ),
-                              if (sale.remainingBalance > 0.001)
-                                Text(
-                                  '${s.t("ණය", "Due")}: ${_money.format(sale.remainingBalance)}',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: Colors.orange.shade800,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                )
-                              else if (sale.isCreditSettled)
-                                Text(
-                                  s.creditSettledBadge,
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: Colors.green.shade700,
-                                    fontWeight: FontWeight.w600,
-                                  ),
+                              IconButton(
+                                tooltip: s.returnItem,
+                                icon: const Icon(
+                                  Icons.assignment_return_outlined,
+                                  size: 20,
                                 ),
+                                onPressed: () {
+                                  Navigator.of(context).push(
+                                    MaterialPageRoute(
+                                      builder: (_) =>
+                                          ReturnsScreen(initialSale: sale),
+                                    ),
+                                  );
+                                },
+                              ),
                             ],
                           ),
-                          IconButton(
-                            tooltip: s.returnItem,
-                            icon: const Icon(
-                              Icons.assignment_return_outlined,
-                              size: 20,
-                            ),
-                            onPressed: () {
-                              Navigator.of(context).push(
-                                MaterialPageRoute(
-                                  builder: (_) =>
-                                      ReturnsScreen(initialSale: sale),
-                                ),
-                              );
-                            },
-                          ),
-                        ],
-                      ),
-                      onTap: () async {
-                        final rendered =
-                            await ReceiptRenderer.renderSaleReceipt(
-                          sale: sale,
-                          settings: settings,
-                          strings: s,
-                        );
-                        if (!context.mounted) return;
-                        await ReceiptPreviewDialog.show(
-                          context,
-                          rendered: rendered,
-                          title: sale.invoiceNo,
-                        );
-                      },
-                    ),
-                  );
-              }),
+                          onTap: () async {
+                            final rendered =
+                                await ReceiptRenderer.renderSaleReceipt(
+                              sale: sale,
+                              settings: settings,
+                              strings: s,
+                            );
+                            if (!context.mounted) return;
+                            await ReceiptPreviewDialog.show(
+                              context,
+                              rendered: rendered,
+                              title: sale.invoiceNo,
+                            );
+                          },
+                        ),
+                      );
+                    }),
+                ],
+              );
+            }),
           ],
         ),
       ),

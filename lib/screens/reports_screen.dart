@@ -18,6 +18,7 @@ enum _DailyMetricKind {
   invoices,
   totalSales,
   cashSales,
+  bankSales,
   creditGiven,
   creditCollected,
   returns,
@@ -209,6 +210,42 @@ class _ReportsScreenState extends State<ReportsScreen>
         }
         printLines.add(
           '${s.total}: ${s.currency} ${_money.format(d.cashSales + d.partialCashCollected)}',
+        );
+        break;
+
+      case _DailyMetricKind.bankSales:
+        title = s.bankSales;
+        final bankList = _dateSales
+            .where((sale) => sale.paymentMode == PaymentMode.bank)
+            .toList();
+        for (final sale in bankList) {
+          printLines.add(
+            '${sale.invoiceNo} ${_timeFmt.format(sale.createdAt)} ${sale.customerName}: ${s.currency} ${_money.format(sale.paidAmount)}',
+          );
+          items.add(Card(
+            margin: const EdgeInsets.only(bottom: 8),
+            child: ListTile(
+              leading:
+                  const CircleAvatar(child: Icon(Icons.account_balance_outlined)),
+              title: Text(
+                '${sale.invoiceNo} • ${sale.customerName}',
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+              subtitle: Text(
+                '${_timeFmt.format(sale.createdAt)} • BANK',
+              ),
+              trailing: Text(
+                '${s.currency} ${_money.format(sale.paidAmount)}',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: Colors.blue.shade700,
+                ),
+              ),
+            ),
+          ));
+        }
+        printLines.add(
+          '${s.total}: ${s.currency} ${_money.format(d.bankSales)}',
         );
         break;
 
@@ -760,6 +797,13 @@ class _ReportsScreenState extends State<ReportsScreen>
             icon: Icons.payments_outlined,
             color: Colors.green,
             onTap: () => _openDailyMetricHistory(_DailyMetricKind.cashSales),
+          ),
+          _MetricTile(
+            title: s.bankSales,
+            value: '${s.currency} ${_money.format(d.bankSales)}',
+            icon: Icons.account_balance_outlined,
+            color: Colors.blue,
+            onTap: () => _openDailyMetricHistory(_DailyMetricKind.bankSales),
           ),
           _MetricTile(
             title: s.creditSales,

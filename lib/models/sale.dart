@@ -1,7 +1,8 @@
 enum PaymentMode {
   cash('cash'),
   credit('credit'),
-  partial('partial');
+  partial('partial'),
+  bank('bank');
 
   final String dbValue;
   const PaymentMode(this.dbValue);

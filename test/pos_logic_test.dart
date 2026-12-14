@@ -243,9 +243,27 @@ void main() {
       referenceDate: issuedOn,
     );
 
-    // Format must be YYYYMMDD-SIGNATURE (8 digits + '-' + 16 uppercase hex chars)
-    expect(RegExp(r'^\d{8}-[A-F0-9]{16}$').hasMatch(key), isTrue);
-    expect(key.startsWith('20271210-'), isTrue);
+    // v1.1.5 complex key format: FW2-YYYYMMDD-XXXX-XXXX-XXXX-XXXX-CC
+    expect(
+      RegExp(r'^FW2-\d{8}-[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}-[A-F0-9]{2}$')
+          .hasMatch(key),
+      isTrue,
+    );
+    expect(key.startsWith('FW2-20271210-'), isTrue);
+
+    // Backward compatibility with legacy v1 key format
+    final legacyKey = LicenseService.generateLegacyV1LicenseKey(
+      deviceId: deviceId,
+      referenceDate: issuedOn,
+    );
+    expect(RegExp(r'^\d{8}-[A-F0-9]{16}$').hasMatch(legacyKey), isTrue);
+    final legacyVerify = LicenseService.verifyLicenseKey(
+      deviceId: deviceId,
+      licenseKey: legacyKey,
+      now: issuedOn,
+    );
+    expect(legacyVerify.status, LicenseStatus.valid);
+    expect(legacyVerify.isFullAccess, isTrue);
 
     // Valid on day of issue (case-insensitive device ID & key)
     final validOnIssue = LicenseService.verifyLicenseKey(
@@ -445,5 +463,39 @@ void main() {
     const en = AppStrings(AppLanguage.en);
     expect(en.laborPayment, 'Other Payments');
     expect(en.laborHistory, 'Other Payments History');
+  });
+
+  test('v1.1.5 Bank payment mode, Bank details, branding footer, agreement, Today Full bills & patch updater', () {
+    expect(PaymentMode.fromDb('bank'), PaymentMode.bank);
+    expect(PaymentMode.bank.dbValue, 'bank');
+
+    expect(
+      AppUpdateService.compareVersions('1.1.4_patch_03', '1.1.4_patch_02'),
+      greaterThan(0),
+    );
+    expect(
+      AppUpdateService.compareVersions('1.1.5', '1.1.4_patch_03'),
+      greaterThan(0),
+    );
+
+    const cfg = ShopSettings(
+      userAgreementAccepted: true,
+      showBrandingFooter: false,
+      bankName: 'Commercial Bank',
+      bankAccountName: 'Harshana Fruits',
+      bankAccountNumber: '1234567890',
+      bankBranch: 'Kandy',
+      showBankDetailsOnBill: true,
+      recentBillsLimit: 0,
+    );
+    final restored = ShopSettings.fromBackupMap(cfg.toBackupMap());
+    expect(restored.userAgreementAccepted, isTrue);
+    expect(restored.showBrandingFooter, isFalse);
+    expect(restored.bankName, 'Commercial Bank');
+    expect(restored.bankAccountName, 'Harshana Fruits');
+    expect(restored.bankAccountNumber, '1234567890');
+    expect(restored.bankBranch, 'Kandy');
+    expect(restored.showBankDetailsOnBill, isTrue);
+    expect(restored.recentBillsLimit, 0);
   });
 }

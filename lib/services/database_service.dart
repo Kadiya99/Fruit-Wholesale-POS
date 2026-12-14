@@ -34,6 +34,7 @@ class DailyReportSummary {
   final DateTime date;
   final double totalSales;
   final double cashSales;
+  final double bankSales;
   final double partialCashCollected;
   final double creditGiven;
   final double creditPaymentsCollected;
@@ -47,6 +48,7 @@ class DailyReportSummary {
     required this.date,
     required this.totalSales,
     required this.cashSales,
+    this.bankSales = 0.0,
     required this.partialCashCollected,
     required this.creditGiven,
     required this.creditPaymentsCollected,
@@ -504,21 +506,35 @@ class DatabaseService {
 
   // -------------------- BATCHES / STOCK IN --------------------
 
+  static String formatBatchVendorPrefix(String? vendorName, StockSource source) {
+    final cleaned = (vendorName ?? '')
+        .trim()
+        .replaceAll(RegExp(r'[^A-Za-z0-9\u0D80-\u0DFF]+'), '');
+    if (cleaned.isNotEmpty) {
+      return cleaned.length > 10
+          ? cleaned.substring(0, 10).toUpperCase()
+          : cleaned.toUpperCase();
+    }
+    return source == StockSource.purchased ? 'PUR' : 'LOT';
+  }
+
+  /// Generates Batch ID formatted as `VendorName-MM/DD-NN` (e.g. `UG-12/14-03`).
   Future<String> generateNextBatchCode({
     StockSource source = StockSource.vendor,
+    String? vendorName,
   }) async {
     final db = await database;
     final now = DateTime.now();
-    final datePrefix =
-        '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}';
-    final tag = source == StockSource.purchased ? 'PUR' : 'LOT';
-    final prefix = '$tag-$datePrefix-';
+    final datePart =
+        '${now.month.toString().padLeft(2, '0')}/${now.day.toString().padLeft(2, '0')}';
+    final tag = formatBatchVendorPrefix(vendorName, source);
+    final prefix = '$tag-$datePart-';
     final rows = await db.rawQuery(
       'SELECT COUNT(*) as cnt FROM fruit_batches WHERE batch_code LIKE ?',
       ['$prefix%'],
     );
     final count = (rows.first['cnt'] as num?)?.toInt() ?? 0;
-    return '$prefix${(count + 1).toString().padLeft(3, '0')}';
+    return '$prefix${(count + 1).toString().padLeft(2, '0')}';
   }
 
   Future<List<FruitBatch>> getPurchasedBatches({DateTime? date}) async {
@@ -1390,6 +1406,7 @@ class DatabaseService {
     required double transportCharge,
     String notes = '',
     List<SaleItem>? editedItems,
+    Set<int>? onlyItemIds,
   }) async {
     final db = await database;
     final settlementNo = await generateNextSettlementNo();
@@ -1426,8 +1443,16 @@ class DatabaseService {
         ORDER BY sr.id ASC
       ''', args);
 
-      final rawItems = rows.map(SaleItem.fromMap).toList();
-      final rawReturns = retRows.map(SaleReturn.fromMap).toList();
+      var rawItems = rows.map(SaleItem.fromMap).toList();
+      var rawReturns = retRows.map(SaleReturn.fromMap).toList();
+      if (onlyItemIds != null && onlyItemIds.isNotEmpty) {
+        rawItems = rawItems
+            .where((it) => it.id != null && onlyItemIds.contains(it.id))
+            .toList();
+        rawReturns = rawReturns
+            .where((rt) => onlyItemIds.contains(rt.saleItemId))
+            .toList();
+      }
       final netted = _netVendorItemsAndReturns(rawItems, rawReturns);
 
       if (netted.activeItems.isEmpty) {
@@ -1591,12 +1616,42 @@ class DatabaseService {
         COUNT(*) AS cnt,
         COALESCE(SUM(total_amount), 0) AS total_sales,
         COALESCE(SUM(CASE WHEN payment_mode = 'cash' THEN paid_amount ELSE 0 END), 0) AS cash_sales,
+        COALESCE(SUM(CASE WHEN payment_mode = 'bank' THEN paid_amount ELSE 0 END), 0) AS bank_sales,
         COALESCE(SUM(CASE WHEN payment_mode = 'partial' THEN paid_amount ELSE 0 END), 0) AS partial_cash,
         COALESCE(SUM(balance_amount), 0) AS credit_given,
         COALESCE(SUM(commission_total), 0) AS commission_total
       FROM sales
       WHERE created_at >= ? AND created_at < ?
     ''', [startIso, endIso]);
+
+    // Same-day credit settlement rule: if credit given today is settled today,
+    // move that amount out of Credit Given and into Cash Sales (without double-counting Cash in Hand).
+    final creditByCustRows = await db.rawQuery('''
+      SELECT customer_id, COALESCE(SUM(balance_amount), 0) AS given
+      FROM sales
+      WHERE created_at >= ? AND created_at < ? AND customer_id IS NOT NULL AND balance_amount > 0
+      GROUP BY customer_id
+    ''', [startIso, endIso]);
+    final paidByCustRows = await db.rawQuery('''
+      SELECT customer_id, COALESCE(SUM(amount), 0) AS paid
+      FROM credit_payments
+      WHERE paid_at >= ? AND paid_at < ?
+      GROUP BY customer_id
+    ''', [startIso, endIso]);
+    final givenByCust = <int, double>{
+      for (final m in creditByCustRows)
+        if (m['customer_id'] != null)
+          (m['customer_id'] as num).toInt(): (m['given'] as num).toDouble(),
+    };
+    double sameDayCreditSettled = 0.0;
+    for (final m in paidByCustRows) {
+      final cid = (m['customer_id'] as num?)?.toInt();
+      if (cid != null && givenByCust.containsKey(cid)) {
+        final paid = (m['paid'] as num).toDouble();
+        final given = givenByCust[cid]!;
+        sameDayCreditSettled += paid < given ? paid : given;
+      }
+    }
 
     final creditRows = await db.rawQuery('''
       SELECT COALESCE(SUM(amount), 0) AS collected
@@ -1625,16 +1680,22 @@ class DatabaseService {
     final commReversed = (ret['comm_reversed'] as num).toDouble();
     final cashRefunds = (ret['cash_refunds'] as num).toDouble();
     final laborPaid = (laborRows.first['labor_paid'] as num).toDouble();
+    final rawCashSales = (r['cash_sales'] as num).toDouble();
+    final rawBankSales = (r['bank_sales'] as num).toDouble();
+    final rawCreditGiven = (r['credit_given'] as num).toDouble();
+    final rawCreditCollected = (creditRows.first['collected'] as num).toDouble();
 
     return DailyReportSummary(
       date: start,
       totalSales: ((r['total_sales'] as num).toDouble() - totalReturns)
           .clamp(0.0, double.infinity),
-      cashSales: (r['cash_sales'] as num).toDouble(),
+      cashSales: rawCashSales + sameDayCreditSettled,
+      bankSales: rawBankSales,
       partialCashCollected: (r['partial_cash'] as num).toDouble(),
-      creditGiven: (r['credit_given'] as num).toDouble(),
-      creditPaymentsCollected:
-          (creditRows.first['collected'] as num).toDouble(),
+      creditGiven:
+          (rawCreditGiven - sameDayCreditSettled).clamp(0.0, double.infinity),
+      creditPaymentsCollected: (rawCreditCollected - sameDayCreditSettled)
+          .clamp(0.0, double.infinity),
       totalCommission: ((r['commission_total'] as num).toDouble() - commReversed)
           .clamp(0.0, double.infinity),
       totalReturns: totalReturns,

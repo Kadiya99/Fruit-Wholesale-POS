@@ -329,10 +329,6 @@ class _VendorsScreenState extends State<VendorsScreen>
     final isEdit = existingBatch != null;
     StockSource selectedSource =
         isEdit ? existingBatch.stockSource : initialSource;
-    final batchCode = isEdit
-        ? existingBatch.batchCode
-        : await state.getNextBatchCode(source: selectedSource);
-    if (!mounted) return;
 
     Vendor? selectedVendor;
     if (state.vendors.isNotEmpty) {
@@ -343,6 +339,14 @@ class _VendorsScreenState extends State<VendorsScreen>
         selectedVendor = preselectedVendor ?? state.vendors.first;
       }
     }
+
+    final batchCode = isEdit
+        ? existingBatch.batchCode
+        : await state.getNextBatchCode(
+            source: selectedSource,
+            vendorName: selectedVendor?.name,
+          );
+    if (!mounted) return;
 
     StockUnit selectedUnit = isEdit ? existingBatch.stockUnit : StockUnit.kg;
     final batchCtrl = TextEditingController(text: batchCode);
@@ -408,8 +412,10 @@ class _VendorsScreenState extends State<VendorsScreen>
                       selected: {selectedSource},
                       onSelectionChanged: (sel) async {
                         final nextSource = sel.first;
-                        final nextCode =
-                            await state.getNextBatchCode(source: nextSource);
+                        final nextCode = await state.getNextBatchCode(
+                          source: nextSource,
+                          vendorName: selectedVendor?.name,
+                        );
                         if (ctx.mounted) {
                           setModalState(() {
                             selectedSource = nextSource;
@@ -441,12 +447,23 @@ class _VendorsScreenState extends State<VendorsScreen>
                               ),
                             ))
                         .toList(),
-                    onChanged: (id) {
+                    onChanged: (id) async {
                       if (id == null) return;
-                      setModalState(() {
-                        selectedVendor =
-                            state.vendors.firstWhere((v) => v.id == id);
-                      });
+                      final picked =
+                          state.vendors.firstWhere((v) => v.id == id);
+                      String? nextCode;
+                      if (!isEdit) {
+                        nextCode = await state.getNextBatchCode(
+                          source: selectedSource,
+                          vendorName: picked.name,
+                        );
+                      }
+                      if (ctx.mounted) {
+                        setModalState(() {
+                          selectedVendor = picked;
+                          if (nextCode != null) batchCtrl.text = nextCode;
+                        });
+                      }
                     },
                   ),
                   const SizedBox(height: 6),
@@ -459,7 +476,19 @@ class _VendorsScreenState extends State<VendorsScreen>
                       onPressed: () async {
                         final added = await _showQuickAddVendorDialog();
                         if (added != null && ctx.mounted) {
-                          setModalState(() => selectedVendor = added);
+                          String? nextCode;
+                          if (!isEdit) {
+                            nextCode = await state.getNextBatchCode(
+                              source: selectedSource,
+                              vendorName: added.name,
+                            );
+                          }
+                          if (ctx.mounted) {
+                            setModalState(() {
+                              selectedVendor = added;
+                              if (nextCode != null) batchCtrl.text = nextCode;
+                            });
+                          }
                         }
                       },
                       icon: const Icon(Icons.person_add_alt_1, size: 16),
@@ -710,6 +739,24 @@ class _VendorsScreenState extends State<VendorsScreen>
         await state.getUnsettledSaleItemsForVendor(summary.vendor.id!);
     if (!mounted) return;
 
+    // Map each unsettled item's batchId -> stock received date (yyyy-MM-dd) for Split By Date
+    final dayFmt = DateFormat('yyyy-MM-dd');
+    final batchDateById = <int, String>{
+      for (final b in state.allBatches)
+        if (b.id != null) b.id!: dayFmt.format(b.receivedAt),
+    };
+    final itemDates = unsettledItems
+        .map((it) => batchDateById[it.batchId] ?? dayFmt.format(DateTime.now()))
+        .toList();
+    final uniqueDates = itemDates.toSet().toList()..sort((a, b) => b.compareTo(a));
+
+    String splitMode = 'all'; // 'all' | 'date' | 'custom'
+    String selectedDateKey =
+        uniqueDates.isNotEmpty ? uniqueDates.first : dayFmt.format(DateTime.now());
+    final selectedCustomIdx = <int>{
+      for (int i = 0; i < unsettledItems.length; i++) i,
+    };
+
     bool isEditMode = false;
     final commPct = state.settings.commissionPercent;
     final qtyCtrls = unsettledItems
@@ -734,28 +781,54 @@ class _VendorsScreenState extends State<VendorsScreen>
     final transportCtrl = TextEditingController(text: '0');
     final notesCtrl = TextEditingController();
 
+    List<int> activeIndices() {
+      if (splitMode == 'date') {
+        return [
+          for (int i = 0; i < unsettledItems.length; i++)
+            if (itemDates[i] == selectedDateKey) i,
+        ];
+      }
+      if (splitMode == 'custom') {
+        return [
+          for (int i = 0; i < unsettledItems.length; i++)
+            if (selectedCustomIdx.contains(i)) i,
+        ];
+      }
+      return [for (int i = 0; i < unsettledItems.length; i++) i];
+    }
+
     final settlement = await showDialog<VendorSettlement>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setModalState) {
           final labor = double.tryParse(laborCtrl.text.trim()) ?? 0.0;
           final transport = double.tryParse(transportCtrl.text.trim()) ?? 0.0;
+          final idxs = activeIndices();
+          final isPartialSplit =
+              splitMode != 'all' && idxs.length < unsettledItems.length;
 
-          double effGross = summary.unsettledGrossSales;
-          double effComm = summary.unsettledCommission;
-          double effShare = summary.unsettledPayable;
-          if (isEditMode && unsettledItems.isNotEmpty) {
-            effGross = 0.0;
-            effComm = 0.0;
-            for (int i = 0; i < unsettledItems.length; i++) {
-              final q = (double.tryParse(qtyCtrls[i].text.trim()) ?? 0.0)
-                  .clamp(0.0, double.infinity);
-              final p = (double.tryParse(priceCtrls[i].text.trim()) ?? 0.0)
-                  .clamp(0.0, double.infinity);
-              final c = (double.tryParse(commCtrls[i].text.trim()) ?? 0.0)
-                  .clamp(0.0, double.infinity);
-              effGross += q * p;
-              effComm += c;
+          double effGross = 0.0;
+          double effComm = 0.0;
+          double effShare = 0.0;
+          if (!isEditMode && !isPartialSplit) {
+            effGross = summary.unsettledGrossSales;
+            effComm = summary.unsettledCommission;
+            effShare = summary.unsettledPayable;
+          } else {
+            for (final i in idxs) {
+              if (isEditMode) {
+                final q = (double.tryParse(qtyCtrls[i].text.trim()) ?? 0.0)
+                    .clamp(0.0, double.infinity);
+                final p = (double.tryParse(priceCtrls[i].text.trim()) ?? 0.0)
+                    .clamp(0.0, double.infinity);
+                final c = (double.tryParse(commCtrls[i].text.trim()) ?? 0.0)
+                    .clamp(0.0, double.infinity);
+                effGross += q * p;
+                effComm += c;
+              } else {
+                effGross += unsettledItems[i].lineTotal;
+                effComm += unsettledItems[i].commissionAmount;
+              }
             }
             effShare = (effGross - effComm).clamp(0.0, double.infinity);
           }
@@ -769,6 +842,83 @@ class _VendorsScreenState extends State<VendorsScreen>
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  // Split Bill Scope: All | By Date | Custom Stock
+                  if (unsettledItems.length > 1) ...[
+                    SegmentedButton<String>(
+                      segments: [
+                        ButtonSegment(value: 'all', label: Text(s.splitAll)),
+                        ButtonSegment(
+                            value: 'date', label: Text(s.splitByDate)),
+                        ButtonSegment(
+                            value: 'custom', label: Text(s.splitCustom)),
+                      ],
+                      selected: {splitMode},
+                      onSelectionChanged: (sel) {
+                        setModalState(() => splitMode = sel.first);
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                    if (splitMode == 'date' && uniqueDates.isNotEmpty)
+                      DropdownButtonFormField<String>(
+                        initialValue: selectedDateKey,
+                        decoration: InputDecoration(
+                          labelText: s.date,
+                          isDense: true,
+                          border: const OutlineInputBorder(),
+                        ),
+                        items: uniqueDates
+                            .map((d) => DropdownMenuItem(
+                                  value: d,
+                                  child: Text(d),
+                                ))
+                            .toList(),
+                        onChanged: (d) {
+                          if (d != null) {
+                            setModalState(() => selectedDateKey = d);
+                          }
+                        },
+                      ),
+                    if (splitMode == 'custom')
+                      Container(
+                        constraints: const BoxConstraints(maxHeight: 160),
+                        decoration: BoxDecoration(
+                          border: Border.all(
+                            color: Theme.of(context).dividerColor,
+                          ),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: ListView.builder(
+                          shrinkWrap: true,
+                          itemCount: unsettledItems.length,
+                          itemBuilder: (_, i) {
+                            final it = unsettledItems[i];
+                            final checked = selectedCustomIdx.contains(i);
+                            return CheckboxListTile(
+                              dense: true,
+                              value: checked,
+                              onChanged: (v) {
+                                setModalState(() {
+                                  if (v == true) {
+                                    selectedCustomIdx.add(i);
+                                  } else {
+                                    selectedCustomIdx.remove(i);
+                                  }
+                                });
+                              },
+                              title: Text(
+                                '${FruitCatalogItem.resolveForLanguage(it.fruitName, state.settings.language)} (${it.batchCode})',
+                                style: const TextStyle(fontSize: 12.5),
+                              ),
+                              subtitle: Text(
+                                '${itemDates[i]} • ${s.currency} ${_money.format(it.lineTotal)}',
+                                style: const TextStyle(fontSize: 11.5),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    const SizedBox(height: 8),
+                  ],
                   SegmentedButton<bool>(
                     segments: [
                       ButtonSegment(
@@ -788,8 +938,8 @@ class _VendorsScreenState extends State<VendorsScreen>
                     },
                   ),
                   const SizedBox(height: 10),
-                  if (isEditMode && unsettledItems.isNotEmpty) ...[
-                    for (int i = 0; i < unsettledItems.length; i++)
+                  if (isEditMode && idxs.isNotEmpty) ...[
+                    for (final i in idxs)
                       Card(
                         margin: const EdgeInsets.only(bottom: 8),
                         child: Padding(
@@ -938,52 +1088,67 @@ class _VendorsScreenState extends State<VendorsScreen>
               FilledButton.icon(
                 icon: const Icon(Icons.check_circle_outline),
                 label: Text(s.confirm),
-                onPressed: () async {
-                  List<SaleItem>? editedPayload;
-                  if (isEditMode && unsettledItems.isNotEmpty) {
-                    editedPayload = [];
-                    for (int i = 0; i < unsettledItems.length; i++) {
-                      final orig = unsettledItems[i];
-                      final q =
-                          (double.tryParse(qtyCtrls[i].text.trim()) ?? 0.0)
-                              .clamp(0.0, double.infinity);
-                      final p =
-                          (double.tryParse(priceCtrls[i].text.trim()) ?? 0.0)
-                              .clamp(0.0, double.infinity);
-                      final line = double.parse((q * p).toStringAsFixed(2));
-                      final c = double.parse(
-                          ((double.tryParse(commCtrls[i].text.trim()) ?? 0.0)
-                                  .clamp(0.0, line))
-                              .toStringAsFixed(2));
-                      final vAmt =
-                          double.parse((line - c).clamp(0.0, line).toStringAsFixed(2));
-                      editedPayload.add(SaleItem(
-                        id: orig.id,
-                        saleId: orig.saleId,
-                        batchId: orig.batchId,
-                        batchCode: orig.batchCode,
-                        vendorId: orig.vendorId,
-                        vendorName: orig.vendorName,
-                        fruitName: orig.fruitName,
-                        weightKg: orig.pricedByBox ? orig.weightKg : q,
-                        crates: orig.pricedByBox ? q.round() : orig.crates,
-                        pricedByBox: orig.pricedByBox,
-                        unitPrice: p,
-                        lineTotal: line,
-                        commissionAmount: c,
-                        vendorAmount: vAmt,
-                      ));
-                    }
-                  }
-                  final result = await state.settleVendor(
-                    vendor: summary.vendor,
-                    laborCharge: labor,
-                    transportCharge: transport,
-                    notes: notesCtrl.text.trim(),
-                    editedItems: editedPayload,
-                  );
-                  if (ctx.mounted) Navigator.pop(ctx, result);
-                },
+                onPressed: idxs.isEmpty
+                    ? null
+                    : () async {
+                        final onlyIds = splitMode == 'all'
+                            ? null
+                            : {
+                                for (final i in idxs)
+                                  if (unsettledItems[i].id != null)
+                                    unsettledItems[i].id!,
+                              };
+                        List<SaleItem>? editedPayload;
+                        if (isEditMode && idxs.isNotEmpty) {
+                          editedPayload = [];
+                          for (final i in idxs) {
+                            final orig = unsettledItems[i];
+                            final q = (double.tryParse(
+                                        qtyCtrls[i].text.trim()) ??
+                                    0.0)
+                                .clamp(0.0, double.infinity);
+                            final p = (double.tryParse(
+                                        priceCtrls[i].text.trim()) ??
+                                    0.0)
+                                .clamp(0.0, double.infinity);
+                            final line =
+                                double.parse((q * p).toStringAsFixed(2));
+                            final c = double.parse(
+                                ((double.tryParse(commCtrls[i].text.trim()) ??
+                                            0.0)
+                                        .clamp(0.0, line))
+                                    .toStringAsFixed(2));
+                            final vAmt = double.parse(
+                                (line - c).clamp(0.0, line).toStringAsFixed(2));
+                            editedPayload.add(SaleItem(
+                              id: orig.id,
+                              saleId: orig.saleId,
+                              batchId: orig.batchId,
+                              batchCode: orig.batchCode,
+                              vendorId: orig.vendorId,
+                              vendorName: orig.vendorName,
+                              fruitName: orig.fruitName,
+                              weightKg: orig.pricedByBox ? orig.weightKg : q,
+                              crates:
+                                  orig.pricedByBox ? q.round() : orig.crates,
+                              pricedByBox: orig.pricedByBox,
+                              unitPrice: p,
+                              lineTotal: line,
+                              commissionAmount: c,
+                              vendorAmount: vAmt,
+                            ));
+                          }
+                        }
+                        final result = await state.settleVendor(
+                          vendor: summary.vendor,
+                          laborCharge: labor,
+                          transportCharge: transport,
+                          notes: notesCtrl.text.trim(),
+                          editedItems: editedPayload,
+                          onlyItemIds: onlyIds,
+                        );
+                        if (ctx.mounted) Navigator.pop(ctx, result);
+                      },
               ),
             ],
           );

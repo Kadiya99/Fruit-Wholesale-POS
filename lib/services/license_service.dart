@@ -29,14 +29,17 @@ class LicenseVerificationResult {
 }
 
 /// Offline verifiable licensing engine shared with the companion
-/// POS License (v1.0.0) generator app.
+/// POS License (v1.1.5+) generator app.
 ///
-/// Key format: `YYYYMMDD-SIGNATURE`
-/// where `SIGNATURE` = first 16 uppercase hex characters of
-/// `SHA-256(DeviceID + YYYYMMDD + SecretSalt)`.
+/// Supports:
+/// - v2 Complex Key: `FW2-YYYYMMDD-XXXX-XXXX-XXXX-XXXX-CC` (2-round SHA-256 + Base32 + checksum)
+/// - v1 Legacy Key:  `YYYYMMDD-XXXXXXXXXXXXXXXX` (backward-compatible)
 class LicenseService {
-  /// Must stay identical between `POS` and `POS License`.
+  /// Must stay identical between `POS`, `POS Windows`, and `POS License`.
   static const String secretSalt = 'FRUIT_WHOLESALE_POS_2026_LK_SALT_94750750651';
+  static const String secretSaltV2 =
+      'FWPOS_V2_PRO_94750750651_HARSHANA_SHA256_LOCK_2026';
+  static const String _v2Alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
   /// SMS number customers send their Device ID to for annual license activation.
   static const String licenseSmsNumber = '+94750750651';
@@ -66,7 +69,51 @@ class LicenseService {
     return digest.substring(0, 16).toUpperCase();
   }
 
+  /// Computes the v2 complex key body `XXXX-XXXX-XXXX-XXXX-CC` using 2-round SHA-256 + Base32 + checksum.
+  static String computeComplexV2Body({
+    required String deviceId,
+    required String expiryYyyymmdd,
+  }) {
+    final normId = normalizeDeviceId(deviceId);
+    final r1 = sha256
+        .convert(utf8.encode('V2|$normId|$expiryYyyymmdd|$secretSalt|$secretSaltV2'))
+        .toString();
+    final r2Bytes = sha256
+        .convert(utf8.encode('$secretSaltV2::$r1::$normId::$expiryYyyymmdd'))
+        .bytes;
+    final buf = StringBuffer();
+    for (int i = 0; i < 16; i++) {
+      if (i > 0 && i % 4 == 0) buf.write('-');
+      final idx = (r2Bytes[i] ^ r2Bytes[i + 16]) & 0x1F;
+      buf.write(_v2Alphabet[idx]);
+    }
+    final grouped = buf.toString();
+    final chk = sha256
+        .convert(utf8.encode('CHK:$expiryYyyymmdd:$grouped:$secretSaltV2'))
+        .toString()
+        .substring(0, 2)
+        .toUpperCase();
+    return '$grouped-$chk';
+  }
+
   static String generateLicenseKey({
+    required String deviceId,
+    DateTime? referenceDate,
+    int durationDays = licenseValidityDays,
+  }) {
+    final base = referenceDate ?? DateTime.now();
+    final expiry = DateTime(base.year, base.month, base.day)
+        .add(Duration(days: durationDays));
+    final yyyymmdd = formatYyyyMmDd(expiry);
+    final body = computeComplexV2Body(
+      deviceId: deviceId,
+      expiryYyyymmdd: yyyymmdd,
+    );
+    return 'FW2-$yyyymmdd-$body';
+  }
+
+  /// Legacy v1 key format (YYYYMMDD-16HEX) retained for backward-compatibility tests.
+  static String generateLegacyV1LicenseKey({
     required String deviceId,
     DateTime? referenceDate,
     int durationDays = licenseValidityDays,
@@ -94,26 +141,39 @@ class LicenseService {
       return const LicenseVerificationResult(status: LicenseStatus.invalid);
     }
 
-    final regex = RegExp(r'^(\d{8})-([A-F0-9]{16})$');
-    final match = regex.firstMatch(trimmed);
-    if (match == null) {
-      return const LicenseVerificationResult(status: LicenseStatus.invalid);
-    }
+    String yyyymmdd;
+    bool signatureMatches = false;
 
-    final yyyymmdd = match.group(1)!;
-    final providedSig = match.group(2)!;
+    final v2Regex = RegExp(
+      r'^FW2-(\d{8})-([A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}-[A-F0-9]{2})$',
+    );
+    final v2Match = v2Regex.firstMatch(trimmed);
+    if (v2Match != null) {
+      yyyymmdd = v2Match.group(1)!;
+      final providedBody = v2Match.group(2)!;
+      final expectedBody = computeComplexV2Body(
+        deviceId: normalizedId,
+        expiryYyyymmdd: yyyymmdd,
+      );
+      signatureMatches = _constantTimeEquals(providedBody, expectedBody);
+    } else {
+      // Backward-compatible v1 legacy key format: YYYYMMDD-XXXXXXXXXXXXXXXX
+      final v1Regex = RegExp(r'^(\d{8})-([A-F0-9]{16})$');
+      final v1Match = v1Regex.firstMatch(trimmed);
+      if (v1Match == null) {
+        return const LicenseVerificationResult(status: LicenseStatus.invalid);
+      }
+      yyyymmdd = v1Match.group(1)!;
+      final providedSig = v1Match.group(2)!;
+      final expectedSig = computeSignature(
+        deviceId: normalizedId,
+        expiryYyyymmdd: yyyymmdd,
+      );
+      signatureMatches = _constantTimeEquals(providedSig, expectedSig);
+    }
 
     final parsedExpiry = _parseStrictYyyyMmDd(yyyymmdd);
-    if (parsedExpiry == null) {
-      return const LicenseVerificationResult(status: LicenseStatus.invalid);
-    }
-
-    final expectedSig = computeSignature(
-      deviceId: normalizedId,
-      expiryYyyymmdd: yyyymmdd,
-    );
-
-    if (!_constantTimeEquals(providedSig, expectedSig)) {
+    if (parsedExpiry == null || !signatureMatches) {
       return const LicenseVerificationResult(status: LicenseStatus.invalid);
     }
 
