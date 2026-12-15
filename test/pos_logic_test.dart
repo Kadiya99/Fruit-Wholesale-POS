@@ -17,6 +17,7 @@ import 'package:fruit_wholesale_pos/services/cross_device_sync_service.dart';
 import 'package:fruit_wholesale_pos/services/firebase_sync_service.dart';
 import 'package:fruit_wholesale_pos/services/license_service.dart';
 import 'package:fruit_wholesale_pos/services/receipt_renderer.dart';
+import 'package:fruit_wholesale_pos/services/settings_service.dart';
 
 void main() {
   test('10% commission calculation splits 10% shop and 90% vendor', () {
@@ -538,5 +539,121 @@ void main() {
     expect(restoredOc.entryNo, '#OC-1001');
     expect(restoredOc.amount, 12500.0);
     expect(restoredOc.notes, 'Old book balance');
+  });
+
+  test('Security hardening: ECDSA P-256 FW3 keys, trial cap, legacy cutoff, salted PINs, updater & image whitelist', () {
+    // 1. Real Dart-signed ECDSA P-256 FW3 key for dummy device TESTDEVICE000001 (valid until 2028-12-16)
+    const fw3Key =
+        'FW3-20281216-tZWx8Z0OOoN_FNMbAPYKhkJjWiT6PpXr4LmLfZ6MFrpTsMkk8iEXCBcfgH3M4Kqu79615S6PB3xs7IqFOv7AOg';
+    final fw3Ok = LicenseService.verifyLicenseKey(
+      deviceId: 'testdevice000001',
+      licenseKey: fw3Key,
+      now: DateTime(2027, 12, 17),
+    );
+    expect(fw3Ok.status, LicenseStatus.valid);
+    expect(fw3Ok.isFullAccess, isTrue);
+    expect(fw3Ok.daysRemaining, 365);
+
+    // Rejects tampered FW3 signature & wrong device
+    final fw3Tampered = '${fw3Key.substring(0, fw3Key.length - 1)}A';
+    expect(
+      LicenseService.verifyLicenseKey(
+        deviceId: 'TESTDEVICE000001',
+        licenseKey: fw3Tampered,
+        now: DateTime(2027, 12, 17),
+      ).status,
+      LicenseStatus.invalid,
+    );
+    expect(
+      LicenseService.verifyLicenseKey(
+        deviceId: 'OTHERDEVICE99999',
+        licenseKey: fw3Key,
+        now: DateTime(2027, 12, 17),
+      ).status,
+      LicenseStatus.invalid,
+    );
+
+    // 2. Auto-trial key capped strictly at <= 7 days
+    final trialKey = LicenseService.generateAutoTrialKey(
+      deviceId: 'TESTDEVICE000001',
+      referenceDate: DateTime(2026, 12, 16),
+    );
+    expect(trialKey.startsWith('TRIAL-20261223-'), isTrue);
+    final trialOk = LicenseService.verifyLicenseKey(
+      deviceId: 'TESTDEVICE000001',
+      licenseKey: trialKey,
+      now: DateTime(2026, 12, 16),
+    );
+    expect(trialOk.isFullAccess, isTrue);
+    expect(trialOk.daysRemaining, 7);
+
+    // Reject forged TRIAL key > 7 days in the future
+    final forgedTrial =
+        'TRIAL-20301223-${LicenseService.computeSignature(deviceId: 'TESTDEVICE000001', expiryYyyymmdd: 'TRIAL20301223').substring(0, 8)}';
+    expect(
+      LicenseService.verifyLicenseKey(
+        deviceId: 'TESTDEVICE000001',
+        licenseKey: forgedTrial,
+        now: DateTime(2026, 12, 16),
+      ).status,
+      LicenseStatus.invalid,
+    );
+
+    // 3. Legacy symmetric FW2 keys expiring after 2027-12-16 are rejected
+    final futureLegacy = LicenseService.generateLicenseKey(
+      deviceId: 'TESTDEVICE000001',
+      referenceDate: DateTime(2027, 1, 1),
+      durationDays: 365,
+    );
+    expect(
+      LicenseService.verifyLicenseKey(
+        deviceId: 'TESTDEVICE000001',
+        licenseKey: futureLegacy,
+        now: DateTime(2027, 1, 1),
+      ).status,
+      LicenseStatus.invalid,
+    );
+
+    // 4. Salted SHA-256 PIN hashing & exclusion from backups
+    final hashedPin = ShopSettings.hashPin('2580');
+    expect(hashedPin.startsWith(ShopSettings.pinHashPrefix), isTrue);
+    expect(hashedPin.contains('2580'), isFalse);
+    expect(ShopSettings.verifyStoredPin('2580', hashedPin), isTrue);
+    expect(ShopSettings.verifyStoredPin('0000', hashedPin), isFalse);
+    expect(ShopSettings.verifyStoredPin('1234', '1234'), isTrue); // legacy migration
+
+    final cfgWithPin = ShopSettings(appLockEnabled: true, appLockPin: hashedPin);
+    final backup = cfgWithPin.toBackupMap();
+    expect(backup.containsKey('app_lock_pin'), isFalse);
+    expect(backup.containsKey('app_lock_enabled'), isFalse);
+
+    // 5. Strict image extension whitelist & updater URL/filename validation
+    expect(SettingsService.sanitizeImageExtension('.png'), '.png');
+    expect(SettingsService.sanitizeImageExtension('.JPEG'), '.jpeg');
+    expect(SettingsService.sanitizeImageExtension('.exe'), '.png');
+    expect(SettingsService.sanitizeImageExtension('/../../evil'), '.png');
+
+    expect(
+      AppUpdateService.isTrustedDownloadUrl(
+        'https://github.com/Kadiya99/Fruit-Wholesale-POS/releases/download/v1.1.7/app.apk',
+      ),
+      isTrue,
+    );
+    expect(
+      AppUpdateService.isTrustedDownloadUrl('http://github.com/x/y.apk'),
+      isFalse,
+    );
+    expect(
+      AppUpdateService.isTrustedDownloadUrl('https://evil.example.com/app.apk'),
+      isFalse,
+    );
+    expect(
+      AppUpdateService.sanitizeApkFileName('../../evil.apk', '1.1.7'),
+      'evil.apk',
+    );
+    expect(
+      AppUpdateService.sanitizeApkFileName('evil.exe', '1.1.7'),
+      'FruitWholesalePOS-1.1.7.apk',
+    );
   });
 }

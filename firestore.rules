@@ -2,24 +2,77 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Strictly isolate each customer's POS database backup to their own authenticated UID.
+    function isAdmin() {
+      return request.auth != null &&
+        request.auth.token.email == 'hmaduwantha99@gmail.com' &&
+        request.auth.token.email_verified == true;
+    }
+
+    function isPhoneSyncOwner(phoneKey) {
+      return request.auth != null &&
+        exists(/databases/$(database)/documents/pos_phone_sync/$(phoneKey)) &&
+        get(/databases/$(database)/documents/pos_phone_sync/$(phoneKey)).data.owner_uid == request.auth.uid;
+    }
+
+    // 1. Strictly isolate each customer's POS database backup to their own authenticated UID.
     // No customer can read, write, or collide with another customer's sales/backup data.
     match /pos_accounts/{userId}/{document=**} {
       allow read, write: if request.auth != null && request.auth.uid == userId;
     }
 
-    // License registry & pending license requests (v1.1.3).
-    // Keys are cryptographically signed with SHA-256 + SecretSalt bound to each Device ID,
-    // allowing POS apps to auto-check licenses on reinstall before Google Sign-In and
-    // allowing the companion POS License app to view new users and issue keys.
+    // 2. License registry & pending license requests (Hardened v1.1.7+).
+    // - Only the verified admin (hmaduwantha99@gmail.com) can list all users, issue paid plans,
+    //   revoke plans, edit comments, or delete records.
+    // - Individual POS devices may look up ONLY their own exact high-entropy Device ID (`get`),
+    //   never enumerate the collection (`list` denied).
+    // - Unauthenticated POS devices may only create/update their own `pending` or 7-day `trial`
+    //   record, and can never un-revoke themselves, reset `trial_used`, alter `comment`,
+    //   or grant plans > 7 days.
     match /pos_licenses/{deviceId} {
-      allow read, write: if true;
+      allow list: if isAdmin();
+      allow get: if true;
+      allow create: if isAdmin() || (
+        request.resource.data.device_id == deviceId &&
+        request.resource.data.status in ['pending', 'trial'] &&
+        request.resource.data.plan_days <= 7 &&
+        (!('comment' in request.resource.data) || request.resource.data.comment == '')
+      );
+      allow update: if isAdmin() || (
+        resource.data.status != 'revoked' &&
+        request.resource.data.device_id == deviceId &&
+        request.resource.data.status in ['pending', 'trial'] &&
+        request.resource.data.plan_days <= 7 &&
+        request.resource.data.comment == resource.data.comment &&
+        (!resource.data.trial_used || request.resource.data.trial_used == true)
+      );
+      allow delete: if isAdmin();
     }
 
-    // Cross-device database sync for devices signed in with the same phone number (v1.1.4_patch_01).
-    // Supports syncing between 2 Android devices, 2 Windows PCs, or Android + Windows.
-    match /pos_phone_sync/{phoneKey}/{document=**} {
-      allow read, write: if true;
+    // 3. Cross-device database sync for devices signed in with the same Google/Firebase account
+    //    and phone number (Hardened v1.1.7+ — requires Firebase Authentication + owner_uid match).
+    // - Prevents anyone else from reading or overwriting your shop database even if they know your phone number.
+    // - Allows pre-migration rooms without `owner_uid` to be claimed once by their authenticated owner.
+    match /pos_phone_sync/{phoneKey} {
+      allow list: if false;
+      allow get: if request.auth != null && (
+        resource == null ||
+        !('owner_uid' in resource.data) ||
+        resource.data.owner_uid == request.auth.uid
+      );
+      allow create: if request.auth != null &&
+        request.resource.data.owner_uid == request.auth.uid;
+      allow update: if request.auth != null && (
+        (resource.data.owner_uid == request.auth.uid &&
+          request.resource.data.owner_uid == request.auth.uid) ||
+        (!('owner_uid' in resource.data) &&
+          request.resource.data.owner_uid == request.auth.uid)
+      );
+      allow delete: if request.auth != null &&
+        resource.data.owner_uid == request.auth.uid;
+
+      match /{subpath=**} {
+        allow read, write: if isPhoneSyncOwner(phoneKey);
+      }
     }
 
     // Deny all other paths by default

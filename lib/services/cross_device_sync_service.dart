@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:http/http.dart' as http;
 
 import 'app_log_service.dart';
@@ -76,6 +77,7 @@ class CrossDeviceSyncService {
     'sale_items',
     'sale_returns',
     'credit_payments',
+    'old_credit_entries',
     'labor_payments',
   ];
 
@@ -101,12 +103,32 @@ class CrossDeviceSyncService {
   static String _roomBaseUrl(String projectId, String phoneKey) =>
       'https://firestore.googleapis.com/v1/projects/$projectId/databases/(default)/documents/pos_phone_sync/${Uri.encodeComponent(phoneKey)}';
 
+  Future<({String uid, String token})> _requireAuth() async {
+    User? user;
+    try {
+      user = FirebaseAuth.instance.currentUser;
+    } catch (_) {
+      user = null;
+    }
+    if (user == null) {
+      throw StateError(
+        'Please connect your Google/Firebase account in Settings -> Online Backups first to use Cross-Device Sync.',
+      );
+    }
+    final token = await user.getIdToken();
+    if (token == null || token.isEmpty) {
+      throw StateError('Firebase session expired. Please reconnect your Google account in Settings.');
+    }
+    return (uid: user.uid, token: token);
+  }
+
   /// Fetches lightweight metadata (main device, updated_at, linked devices) for [phone].
   Future<CrossDeviceRoomInfo?> fetchRoomInfo({required String phone}) async {
     final phoneKey = normalizePhoneKey(phone);
     if (phoneKey.isEmpty) return null;
+    final auth = await _requireAuth();
     final projectId = await _resolveProjectId();
-    final doc = await _getFirestoreDoc(_roomBaseUrl(projectId, phoneKey));
+    final doc = await _getFirestoreDoc(_roomBaseUrl(projectId, phoneKey), auth.token);
     if (doc == null) return null;
     return _parseRoomInfo(doc, phoneKey);
   }
@@ -216,9 +238,10 @@ class CrossDeviceSyncService {
       throw StateError('Sign in with a valid phone number first.');
     }
 
+    final auth = await _requireAuth();
     final projectId = await _resolveProjectId();
     final baseUrl = _roomBaseUrl(projectId, phoneKey);
-    final existingDoc = await _getFirestoreDoc(baseUrl);
+    final existingDoc = await _getFirestoreDoc(baseUrl, auth.token);
     final existingInfo =
         existingDoc != null ? _parseRoomInfo(existingDoc, phoneKey) : null;
 
@@ -246,6 +269,7 @@ class CrossDeviceSyncService {
     final settings = await _settingsService.loadSettings();
 
     final rootPayload = <String, dynamic>{
+      'owner_uid': auth.uid,
       'phone': phone.trim(),
       'phone_normalized': phoneKey,
       'main_device_id': effectiveMainId,
@@ -253,13 +277,13 @@ class CrossDeviceSyncService {
       'updated_at': nowUtc,
       'updated_by_device_id': normId,
       'updated_by_platform': 'android',
-      'app_version': '1.1.6',
+      'app_version': '1.2.0',
       'schema_version': dbMap['schema_version'] ?? 6,
       'shop_settings': settings.toBackupMap(),
       'linked_devices': linkedMap,
     };
 
-    await _patchFirestoreDoc(baseUrl, rootPayload);
+    await _patchFirestoreDoc(baseUrl, rootPayload, auth.token);
 
     for (final table in _tables) {
       final rawRows = dbMap[table];
@@ -279,7 +303,7 @@ class CrossDeviceSyncService {
         'row_count': rows.length,
         'chunk_count': totalChunks,
         'updated_at': nowUtc,
-      });
+      }, auth.token);
 
       for (int c = 0; c < totalChunks; c++) {
         final start = c * _rowsPerChunk;
@@ -287,16 +311,16 @@ class CrossDeviceSyncService {
         await _patchFirestoreDoc('$tableUrl/chunks/chunk_$c', {
           'index': c,
           'rows': rows.sublist(start, end),
-        });
+        }, auth.token);
       }
 
       // Clean stale chunks if table shrunk
-      final existingChunkIds = await _listChunkIds('$tableUrl/chunks');
+      final existingChunkIds = await _listChunkIds('$tableUrl/chunks', auth.token);
       for (final cid in existingChunkIds) {
         if (cid.startsWith('chunk_')) {
           final idx = int.tryParse(cid.substring('chunk_'.length)) ?? -1;
           if (idx >= totalChunks) {
-            await _deleteFirestoreDoc('$tableUrl/chunks/$cid');
+            await _deleteFirestoreDoc('$tableUrl/chunks/$cid', auth.token);
           }
         }
       }
@@ -329,9 +353,10 @@ class CrossDeviceSyncService {
       throw StateError('Sign in with a valid phone number first.');
     }
 
+    final auth = await _requireAuth();
     final projectId = await _resolveProjectId();
     final baseUrl = _roomBaseUrl(projectId, phoneKey);
-    final accountData = await _getFirestoreDoc(baseUrl);
+    final accountData = await _getFirestoreDoc(baseUrl, auth.token);
     if (accountData == null) {
       throw StateError(
         'No shared cross-device database found yet for phone $phone.',
@@ -351,7 +376,7 @@ class CrossDeviceSyncService {
     }
 
     for (final table in _tables) {
-      final chunkDocs = await _listFirestoreDocs('$baseUrl/tables/$table/chunks');
+      final chunkDocs = await _listFirestoreDocs('$baseUrl/tables/$table/chunks', auth.token);
       chunkDocs.sort(
         (a, b) => ((a['index'] as num?)?.toInt() ?? 0)
             .compareTo((b['index'] as num?)?.toInt() ?? 0),
@@ -387,6 +412,7 @@ class CrossDeviceSyncService {
       await _patchFirestoreDoc(
         '$baseUrl?updateMask.fieldPaths=linked_devices',
         {'linked_devices': updatedLinked},
+        auth.token,
       );
     } catch (_) {}
 
@@ -496,12 +522,22 @@ class CrossDeviceSyncService {
 
   // -------------------- FIRESTORE REST HELPERS --------------------
 
-  Future<Map<String, dynamic>?> _getFirestoreDoc(String url) async {
-    final res = await http.get(Uri.parse(url)).timeout(_timeout);
+  Map<String, String> _authHeaders(String token, {bool jsonBody = false}) => {
+        'Authorization': 'Bearer $token',
+        if (jsonBody) 'Content-Type': 'application/json; charset=UTF-8',
+      };
+
+  Future<Map<String, dynamic>?> _getFirestoreDoc(
+    String url,
+    String token,
+  ) async {
+    final res = await http
+        .get(Uri.parse(url), headers: _authHeaders(token))
+        .timeout(_timeout);
     if (res.statusCode == 404) return null;
     if (res.statusCode == 403) {
       throw StateError(
-        'Firestore permission denied (403) for cross-device sync. Publish the pos_phone_sync rule from firestore.rules in Firebase Console.',
+        'Firestore permission denied (403) for cross-device sync. Ensure both devices use the same Google account and publish firestore.rules in Firebase Console.',
       );
     }
     if (res.statusCode >= 400) {
@@ -517,18 +553,19 @@ class CrossDeviceSyncService {
   Future<void> _patchFirestoreDoc(
     String url,
     Map<String, dynamic> data,
+    String token,
   ) async {
     final body = jsonEncode({'fields': _toFirestoreFields(data)});
     final res = await http
         .patch(
           Uri.parse(url),
-          headers: const {'Content-Type': 'application/json; charset=UTF-8'},
+          headers: _authHeaders(token, jsonBody: true),
           body: body,
         )
         .timeout(_timeout);
     if (res.statusCode == 403) {
       throw StateError(
-        'Firestore permission denied (403) for cross-device sync. Publish the pos_phone_sync rule from firestore.rules in Firebase Console.',
+        'Firestore permission denied (403) for cross-device sync. Ensure both devices use the same Google account and publish firestore.rules in Firebase Console.',
       );
     }
     if (res.statusCode >= 400) {
@@ -536,23 +573,30 @@ class CrossDeviceSyncService {
     }
   }
 
-  Future<void> _deleteFirestoreDoc(String url) async {
+  Future<void> _deleteFirestoreDoc(String url, String token) async {
     try {
-      await http.delete(Uri.parse(url)).timeout(_timeout);
+      await http
+          .delete(Uri.parse(url), headers: _authHeaders(token))
+          .timeout(_timeout);
     } catch (_) {}
   }
 
-  Future<List<Map<String, dynamic>>> _listFirestoreDocs(String colUrl) async {
+  Future<List<Map<String, dynamic>>> _listFirestoreDocs(
+    String colUrl,
+    String token,
+  ) async {
     final out = <Map<String, dynamic>>[];
     String? pageToken;
     do {
       final url =
           '$colUrl?pageSize=200${pageToken != null ? '&pageToken=${Uri.encodeQueryComponent(pageToken)}' : ''}';
-      final res = await http.get(Uri.parse(url)).timeout(_timeout);
+      final res = await http
+          .get(Uri.parse(url), headers: _authHeaders(token))
+          .timeout(_timeout);
       if (res.statusCode == 404) break;
       if (res.statusCode == 403) {
         throw StateError(
-          'Firestore permission denied (403) for cross-device sync. Publish the pos_phone_sync rule in Firebase Console.',
+          'Firestore permission denied (403) for cross-device sync. Publish firestore.rules in Firebase Console.',
         );
       }
       if (res.statusCode >= 400) {
@@ -581,11 +625,14 @@ class CrossDeviceSyncService {
     return out;
   }
 
-  Future<List<String>> _listChunkIds(String colUrl) async {
+  Future<List<String>> _listChunkIds(String colUrl, String token) async {
     final ids = <String>[];
     try {
       final res = await http
-          .get(Uri.parse('$colUrl?pageSize=200&mask.fieldPaths=index'))
+          .get(
+            Uri.parse('$colUrl?pageSize=200&mask.fieldPaths=index'),
+            headers: _authHeaders(token),
+          )
           .timeout(_timeout);
       if (res.statusCode != 200) return ids;
       final decoded = jsonDecode(res.body);

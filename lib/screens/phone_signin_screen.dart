@@ -106,7 +106,7 @@ class _PhoneSignInScreenState extends State<PhoneSignInScreen> {
       }
 
       if (cloud != null && cloud.licenseKey.trim().isNotEmpty) {
-        final rawKey = cloud.licenseKey.trim().toUpperCase();
+        final rawKey = cloud.licenseKey.trim();
         final check = LicenseService.verifyLicenseKey(
           deviceId: state.deviceId,
           licenseKey: rawKey,
@@ -625,7 +625,7 @@ class _PhoneSignInScreenState extends State<PhoneSignInScreen> {
                 const SizedBox(height: 16),
                 Center(
                   child: Text(
-                    '${s.appTitle} • v1.1.6',
+                    '${s.appTitle} • v1.2.0',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ),

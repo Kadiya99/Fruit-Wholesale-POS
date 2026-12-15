@@ -26,7 +26,7 @@ class CloudLicenseRecord {
     required this.deviceId,
     required this.phone,
     this.platform = 'android',
-    this.appVersion = '1.1.6',
+    this.appVersion = '1.2.0',
     this.licenseKey = '',
     this.status = 'pending',
     this.planDays = 0,
@@ -149,12 +149,15 @@ class FirebaseLicenseService {
     int planDays = 0,
     String planLabel = '',
     bool trialUsed = false,
-    String appVersion = '1.1.6',
+    String appVersion = '1.2.0',
     String platform = 'android',
   }) async {
     final normId = LicenseService.normalizeDeviceId(deviceId);
     if (normId.isEmpty) return false;
-    final cleanKey = licenseKey.trim().toUpperCase();
+    final trimmedKey = licenseKey.trim();
+    final cleanKey = trimmedKey.toUpperCase().startsWith('FW3-')
+        ? 'FW3-${trimmedKey.substring(4)}'
+        : trimmedKey.toUpperCase();
     final isIssued = cleanKey.isNotEmpty;
     final nowIso = DateTime.now().toIso8601String();
 

@@ -16,13 +16,21 @@ class _LockScreenState extends State<LockScreen> {
   bool _error = false;
 
   void _onDigit(String digit) {
+    final state = context.read<AppState>();
+    if (state.pinLockoutRemainingSeconds > 0) {
+      setState(() {
+        _error = true;
+        _entered = '';
+      });
+      return;
+    }
     if (_entered.length >= 4) return;
     setState(() {
       _entered += digit;
       _error = false;
     });
     if (_entered.length == 4) {
-      final ok = context.read<AppState>().verifyPin(_entered);
+      final ok = state.verifyPin(_entered);
       if (!ok) {
         setState(() {
           _error = true;
@@ -96,15 +104,26 @@ class _LockScreenState extends State<LockScreen> {
                   const SizedBox(height: 12),
                   SizedBox(
                     height: 24,
-                    child: _error
+                    child: state.pinLockoutRemainingSeconds > 0
                         ? Text(
-                            s.wrongPin,
+                            s.t(
+                              'වැරදි උත්සාහයන් වැඩියි. තත්පර ${state.pinLockoutRemainingSeconds}කින් නැවත උත්සාහ කරන්න.',
+                              'Too many attempts. Wait ${state.pinLockoutRemainingSeconds}s.',
+                            ),
                             style: TextStyle(
                               color: Colors.red.shade700,
                               fontWeight: FontWeight.w600,
                             ),
                           )
-                        : null,
+                        : (_error
+                            ? Text(
+                                s.wrongPin,
+                                style: TextStyle(
+                                  color: Colors.red.shade700,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              )
+                            : null),
                   ),
                   const SizedBox(height: 16),
                   _buildPinPad(),

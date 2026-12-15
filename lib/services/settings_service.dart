@@ -251,6 +251,23 @@ class SettingsService {
     }
   }
 
+  static const Set<String> allowedImageExtensions = {
+    '.png',
+    '.jpg',
+    '.jpeg',
+    '.webp',
+  };
+
+  static String sanitizeImageExtension(String rawExt) {
+    final lower = rawExt.trim().toLowerCase();
+    return allowedImageExtensions.contains(lower) ? lower : '.png';
+  }
+
+  static String _sanitizeBaseName(String raw) {
+    final cleaned = raw.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
+    return cleaned.isEmpty ? 'branding' : cleaned;
+  }
+
   /// Copies a user-picked image into app-private storage so it persists offline.
   Future<String> persistBrandingImage({
     required String sourcePath,
@@ -261,10 +278,9 @@ class SettingsService {
     if (!brandingDir.existsSync()) {
       brandingDir.createSync(recursive: true);
     }
-    final ext = p.extension(sourcePath).isNotEmpty
-        ? p.extension(sourcePath)
-        : '.png';
-    final destPath = p.join(brandingDir.path, '$targetFileName$ext');
+    final safeExt = sanitizeImageExtension(p.extension(sourcePath));
+    final safeBase = _sanitizeBaseName(targetFileName);
+    final destPath = p.join(brandingDir.path, '$safeBase$safeExt');
     final copied = await File(sourcePath).copy(destPath);
     return copied.path;
   }
@@ -280,10 +296,9 @@ class SettingsService {
     if (!brandingDir.existsSync()) {
       brandingDir.createSync(recursive: true);
     }
-    final safeExt = extension.startsWith('.') && extension.length <= 6
-        ? extension
-        : '.png';
-    final destPath = p.join(brandingDir.path, '$targetFileName$safeExt');
+    final safeExt = sanitizeImageExtension(extension);
+    final safeBase = _sanitizeBaseName(targetFileName);
+    final destPath = p.join(brandingDir.path, '$safeBase$safeExt');
     final file = File(destPath);
     await file.writeAsBytes(bytes, flush: true);
     return file.path;

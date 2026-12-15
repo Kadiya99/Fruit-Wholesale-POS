@@ -432,10 +432,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final s = state.strings;
     if (enable) {
       String pin = state.settings.appLockPin;
-      if (pin.length != 4) {
+      if (!ShopSettings.isPinConfigured(pin)) {
         final created = await showPinSetupDialog(context);
         if (created == null) return;
-        pin = created;
+        pin = ShopSettings.hashPin(created);
+      } else if (!pin.startsWith(ShopSettings.pinHashPrefix)) {
+        pin = ShopSettings.hashPin(pin);
       }
       await state.updateSettings(
         state.settings.copyWith(appLockEnabled: true, appLockPin: pin),
@@ -461,7 +463,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final created = await showPinSetupDialog(context);
     if (created == null) return;
     await state.updateSettings(
-      state.settings.copyWith(appLockEnabled: true, appLockPin: created),
+      state.settings.copyWith(
+        appLockEnabled: true,
+        appLockPin: ShopSettings.hashPin(created),
+      ),
     );
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -2941,7 +2946,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const SizedBox(height: 16),
           Center(
             child: Text(
-              '${s.appTitle} • v1.1.6',
+              '${s.appTitle} • v1.2.0',
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ),

@@ -1,3 +1,8 @@
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:crypto/crypto.dart';
+
 import '../l10n/app_strings.dart';
 
 enum PaperWidth {
@@ -338,8 +343,6 @@ class ShopSettings {
       'paper_width_mm': paperWidth.mm,
       'print_contrast': printContrast,
       'language': language == AppLanguage.en ? 'en' : 'si',
-      'app_lock_enabled': appLockEnabled,
-      'app_lock_pin': appLockPin,
       'lock_on_background': lockOnBackground,
       'dark_mode': darkMode,
       'amoled_mode': amoledMode,
@@ -412,8 +415,8 @@ class ShopSettings {
       language: (map['language'] as String?) == 'en'
           ? AppLanguage.en
           : AppLanguage.si,
-      appLockEnabled: (map['app_lock_enabled'] as bool?) ?? false,
-      appLockPin: (map['app_lock_pin'] as String?) ?? '',
+      appLockEnabled: false,
+      appLockPin: '',
       lockOnBackground: (map['lock_on_background'] as bool?) ?? true,
       darkMode: (map['dark_mode'] as bool?) ?? false,
       amoledMode: (map['amoled_mode'] as bool?) ?? false,
@@ -446,6 +449,42 @@ class ShopSettings {
       firebaseAutoSyncEnabled:
           (map['firebase_auto_sync_enabled'] as bool?) ?? false,
     );
+  }
+
+  static const String pinHashPrefix = 'sha256_pin:';
+
+  static String hashPin(String pin) {
+    final rng = Random.secure();
+    final saltBytes = List<int>.generate(8, (_) => rng.nextInt(256));
+    final saltHex = saltBytes
+        .map((b) => b.toRadixString(16).padLeft(2, '0'))
+        .join();
+    final digest = sha256.convert(utf8.encode('POS_PIN:$saltHex:$pin')).toString();
+    return '$pinHashPrefix$saltHex:$digest';
+  }
+
+  static bool isPinConfigured(String stored) =>
+      stored.startsWith(pinHashPrefix) || RegExp(r'^\d{4}$').hasMatch(stored);
+
+  static bool verifyStoredPin(String entered, String stored) {
+    if (stored.isEmpty) return false;
+    if (stored.startsWith(pinHashPrefix)) {
+      final parts = stored.substring(pinHashPrefix.length).split(':');
+      if (parts.length != 2) return false;
+      final expected =
+          sha256.convert(utf8.encode('POS_PIN:${parts[0]}:$entered')).toString();
+      return _constantTimeEquals(expected, parts[1]);
+    }
+    return _constantTimeEquals(entered, stored);
+  }
+
+  static bool _constantTimeEquals(String a, String b) {
+    if (a.length != b.length) return false;
+    int diff = 0;
+    for (int i = 0; i < a.length; i++) {
+      diff |= a.codeUnitAt(i) ^ b.codeUnitAt(i);
+    }
+    return diff == 0;
   }
 
   static int _normalizeRecentBillsLimit(int raw) {

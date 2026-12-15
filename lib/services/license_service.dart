@@ -1,6 +1,9 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+
+import 'ecdsa_p256.dart';
 
 enum LicenseStatus {
   none,
@@ -29,17 +32,27 @@ class LicenseVerificationResult {
 }
 
 /// Offline verifiable licensing engine shared with the companion
-/// POS License (v1.1.5+) generator app.
+/// POS License generator app.
 ///
 /// Supports:
-/// - v2 Complex Key: `FW2-YYYYMMDD-XXXX-XXXX-XXXX-XXXX-CC` (2-round SHA-256 + Base32 + checksum)
-/// - v1 Legacy Key:  `YYYYMMDD-XXXXXXXXXXXXXXXX` (backward-compatible)
+/// - **v3 Asymmetric ECDSA P-256 Key (`FW3-YYYYMMDD-<86-char Base64URL>`)**:
+///   Unforgeable offline signature verified with ONLY the embedded public key.
+/// - **Auto 7-Day Free Trial (`TRIAL-YYYYMMDD`)**: capped strictly to 7 days.
+/// - **Legacy v1 / v2 keys**: backward-compatible ONLY for already-issued keys
+///   expiring on or before 2027-12-16.
 class LicenseService {
-  /// Must stay identical between `POS`, `POS Windows`, and `POS License`.
+  /// Embedded ECDSA P-256 Public Key (verify-only; safe for public repositories).
+  static const String publicKeyXHex =
+      '2A45E35D12FC7145D96D5FAB30DB589E445718CA5DC99C4976D23033754163C1';
+  static const String publicKeyYHex =
+      '4F1371300C9977EF73D2EBBA38A86251D6637B649E054F1730565710209C4DC4';
+
+  /// Legacy v1/v2 verification salts (strictly capped to legacy expiry <= 2027-12-16).
   static const String secretSalt = 'FRUIT_WHOLESALE_POS_2026_LK_SALT_94750750651';
   static const String secretSaltV2 =
       'FWPOS_V2_PRO_94750750651_HARSHANA_SHA256_LOCK_2026';
   static const String _v2Alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  static final DateTime _legacyCutoffDate = DateTime(2027, 12, 16);
 
   /// SMS number customers send their Device ID to for annual license activation.
   static const String licenseSmsNumber = '+94750750651';
@@ -96,11 +109,30 @@ class LicenseService {
     return '$grouped-$chk';
   }
 
+  /// Generates a one-time local 7-day free trial token (never valid beyond 7 days).
+  static String generateAutoTrialKey({
+    required String deviceId,
+    DateTime? referenceDate,
+  }) {
+    final base = referenceDate ?? DateTime.now();
+    final expiry = DateTime(base.year, base.month, base.day)
+        .add(const Duration(days: freeTrialDays));
+    final yyyymmdd = formatYyyyMmDd(expiry);
+    return 'TRIAL-$yyyymmdd-${computeSignature(deviceId: deviceId, expiryYyyymmdd: 'TRIAL$yyyymmdd').substring(0, 8)}';
+  }
+
+  /// Legacy generator retained only for backward-compatibility unit tests & 7-day trial.
   static String generateLicenseKey({
     required String deviceId,
     DateTime? referenceDate,
     int durationDays = licenseValidityDays,
   }) {
+    if (durationDays <= freeTrialDays) {
+      return generateAutoTrialKey(
+        deviceId: deviceId,
+        referenceDate: referenceDate,
+      );
+    }
     final base = referenceDate ?? DateTime.now();
     final expiry = DateTime(base.year, base.month, base.day)
         .add(Duration(days: durationDays));
@@ -130,9 +162,11 @@ class LicenseService {
     required String deviceId,
     required String licenseKey,
     DateTime? now,
+    String? overridePubXHex,
+    String? overridePubYHex,
   }) {
-    final trimmed = licenseKey.trim().toUpperCase();
-    if (trimmed.isEmpty) {
+    final rawTrimmed = licenseKey.trim();
+    if (rawTrimmed.isEmpty) {
       return const LicenseVerificationResult(status: LicenseStatus.none);
     }
 
@@ -141,35 +175,82 @@ class LicenseService {
       return const LicenseVerificationResult(status: LicenseStatus.invalid);
     }
 
+    final current = now ?? DateTime.now();
+    final today = DateTime(current.year, current.month, current.day);
+
     String yyyymmdd;
     bool signatureMatches = false;
+    bool isLegacySymmetric = false;
+    bool isAutoTrial = false;
+    String normalizedKeyOut;
 
-    final v2Regex = RegExp(
-      r'^FW2-(\d{8})-([A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}-[A-F0-9]{2})$',
+    // 1. v3 Asymmetric ECDSA P-256 key (case-sensitive Base64URL signature body)
+    final v3Regex = RegExp(
+      r'^[fF][wW]3-(\d{8})-([A-Za-z0-9_-]{86})$',
     );
-    final v2Match = v2Regex.firstMatch(trimmed);
-    if (v2Match != null) {
-      yyyymmdd = v2Match.group(1)!;
-      final providedBody = v2Match.group(2)!;
-      final expectedBody = computeComplexV2Body(
-        deviceId: normalizedId,
-        expiryYyyymmdd: yyyymmdd,
-      );
-      signatureMatches = _constantTimeEquals(providedBody, expectedBody);
-    } else {
-      // Backward-compatible v1 legacy key format: YYYYMMDD-XXXXXXXXXXXXXXXX
-      final v1Regex = RegExp(r'^(\d{8})-([A-F0-9]{16})$');
-      final v1Match = v1Regex.firstMatch(trimmed);
-      if (v1Match == null) {
-        return const LicenseVerificationResult(status: LicenseStatus.invalid);
+    final v3Match = v3Regex.firstMatch(rawTrimmed);
+    if (v3Match != null) {
+      yyyymmdd = v3Match.group(1)!;
+      final sigB64 = v3Match.group(2)!;
+      normalizedKeyOut = 'FW3-$yyyymmdd-$sigB64';
+      try {
+        final padded = base64Url.normalize(sigB64);
+        final sigBytes = Uint8List.fromList(base64Url.decode(padded));
+        signatureMatches = EcdsaP256Verifier.verify(
+          message: 'FW3|$normalizedId|$yyyymmdd',
+          signature64: sigBytes,
+          pubXHex: overridePubXHex ?? publicKeyXHex,
+          pubYHex: overridePubYHex ?? publicKeyYHex,
+        );
+      } catch (_) {
+        signatureMatches = false;
       }
-      yyyymmdd = v1Match.group(1)!;
-      final providedSig = v1Match.group(2)!;
-      final expectedSig = computeSignature(
-        deviceId: normalizedId,
-        expiryYyyymmdd: yyyymmdd,
-      );
-      signatureMatches = _constantTimeEquals(providedSig, expectedSig);
+    } else {
+      final upper = rawTrimmed.toUpperCase();
+      normalizedKeyOut = upper;
+
+      // 2. Auto 7-Day Free Trial token: TRIAL-YYYYMMDD-8HEX (strictly capped <= today + 7d)
+      final trialRegex = RegExp(r'^TRIAL-(\d{8})-([A-F0-9]{8})$');
+      final trialMatch = trialRegex.firstMatch(upper);
+      if (trialMatch != null) {
+        isAutoTrial = true;
+        yyyymmdd = trialMatch.group(1)!;
+        final providedTag = trialMatch.group(2)!;
+        final expectedTag = computeSignature(
+          deviceId: normalizedId,
+          expiryYyyymmdd: 'TRIAL$yyyymmdd',
+        ).substring(0, 8);
+        signatureMatches = _constantTimeEquals(providedTag, expectedTag);
+      } else {
+        // 3. Backward-compatible legacy v2 / v1 keys (capped to expiry <= 2027-12-16)
+        isLegacySymmetric = true;
+        final v2Regex = RegExp(
+          r'^FW2-(\d{8})-([A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}-[A-F0-9]{2})$',
+        );
+        final v2Match = v2Regex.firstMatch(upper);
+        if (v2Match != null) {
+          yyyymmdd = v2Match.group(1)!;
+          final providedBody = v2Match.group(2)!;
+          final expectedBody = computeComplexV2Body(
+            deviceId: normalizedId,
+            expiryYyyymmdd: yyyymmdd,
+          );
+          signatureMatches = _constantTimeEquals(providedBody, expectedBody);
+        } else {
+          final v1Regex = RegExp(r'^(\d{8})-([A-F0-9]{16})$');
+          final v1Match = v1Regex.firstMatch(upper);
+          if (v1Match == null) {
+            return const LicenseVerificationResult(status: LicenseStatus.invalid);
+          }
+          yyyymmdd = v1Match.group(1)!;
+          final providedSig = v1Match.group(2)!;
+          final expectedSig = computeSignature(
+            deviceId: normalizedId,
+            expiryYyyymmdd: yyyymmdd,
+          );
+          signatureMatches = _constantTimeEquals(providedSig, expectedSig);
+        }
+      }
     }
 
     final parsedExpiry = _parseStrictYyyyMmDd(yyyymmdd);
@@ -177,16 +258,24 @@ class LicenseService {
       return const LicenseVerificationResult(status: LicenseStatus.invalid);
     }
 
-    final current = now ?? DateTime.now();
-    final today = DateTime(current.year, current.month, current.day);
+    // Legacy v1/v2 keys cannot extend past the migration cutoff date.
+    if (isLegacySymmetric && parsedExpiry.isAfter(_legacyCutoffDate)) {
+      return const LicenseVerificationResult(status: LicenseStatus.invalid);
+    }
+
     final diffDays = parsedExpiry.difference(today).inDays;
+
+    // Auto-trial tokens can never exceed 7 days from today.
+    if (isAutoTrial && diffDays > freeTrialDays) {
+      return const LicenseVerificationResult(status: LicenseStatus.invalid);
+    }
 
     if (diffDays < 0) {
       return LicenseVerificationResult(
         status: LicenseStatus.expired,
         expiryDate: parsedExpiry,
         daysRemaining: 0,
-        normalizedKey: trimmed,
+        normalizedKey: normalizedKeyOut,
       );
     }
 
@@ -194,7 +283,7 @@ class LicenseService {
       status: LicenseStatus.valid,
       expiryDate: parsedExpiry,
       daysRemaining: diffDays,
-      normalizedKey: trimmed,
+      normalizedKey: normalizedKeyOut,
     );
   }
 

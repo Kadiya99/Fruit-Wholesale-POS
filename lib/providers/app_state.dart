@@ -112,7 +112,7 @@ class AppState extends ChangeNotifier {
     final fbReady = await FirebaseSyncService.ensureInitialized();
     AppLogService.instance.info(
       'System',
-      'App started (v1.1.6)',
+      'App started (v1.2.0)',
       details:
           'DeviceID: $_deviceId | Plan: ${isFullAccess ? 'Full Access' : 'Free Tier'} | Firebase: ${fbReady ? (firebaseProjectId ?? 'Connected') : 'Not configured'}${_appSignatureSha1.isNotEmpty ? ' | SHA-1: $_appSignatureSha1' : ''}',
     );
@@ -153,8 +153,8 @@ class AppState extends ChangeNotifier {
     );
     if (!verified.isFullAccess) return false;
 
-    final nextKey = verified.normalizedKey ?? cloud.licenseKey.trim().toUpperCase();
-    if (_settings.licenseKey.trim().toUpperCase() == nextKey && isFullAccess) {
+    final nextKey = verified.normalizedKey ?? cloud.licenseKey.trim();
+    if (_settings.licenseKey.trim() == nextKey && isFullAccess) {
       return true;
     }
 
@@ -295,8 +295,7 @@ class AppState extends ChangeNotifier {
           licenseKey: cloud.licenseKey,
         );
         if (cloudCheck.isFullAccess) {
-          effectiveKey =
-              cloudCheck.normalizedKey ?? cloud.licenseKey.trim().toUpperCase();
+          effectiveKey = cloudCheck.normalizedKey ?? cloud.licenseKey.trim();
           cloudStatusOverride = cloud.status;
           cloudPlanDays = cloud.planDays;
           cloudPlanLabel = cloud.planLabel;
@@ -321,9 +320,8 @@ class AppState extends ChangeNotifier {
                 (cloud != null && !cloud.isRevoked) ||
                 (!lookup.reachable && _settings.licenseKey.isEmpty));
         if (eligibleForAutoTrial) {
-          effectiveKey = LicenseService.generateLicenseKey(
+          effectiveKey = LicenseService.generateAutoTrialKey(
             deviceId: _deviceId,
-            durationDays: LicenseService.freeTrialDays,
           );
           cloudStatusOverride = 'trial';
           cloudPlanDays = LicenseService.freeTrialDays;
@@ -352,7 +350,7 @@ class AppState extends ChangeNotifier {
         );
         return result;
       }
-      final normalizedKey = result.normalizedKey ?? effectiveKey.toUpperCase();
+      final normalizedKey = result.normalizedKey ?? effectiveKey.trim();
       final updatedPhones = _mergeSignInPhone(_settings.phones, trimmedPhone);
       _settings = _settings.copyWith(
         signedInPhone: trimmedPhone,
@@ -425,7 +423,7 @@ class AppState extends ChangeNotifier {
     if (!result.isFullAccess) {
       return result;
     }
-    final normalizedKey = result.normalizedKey ?? licenseKey.trim().toUpperCase();
+    final normalizedKey = result.normalizedKey ?? licenseKey.trim();
     _settings = _settings.copyWith(
       licenseKey: normalizedKey,
     );
@@ -812,19 +810,48 @@ class AppState extends ChangeNotifier {
 
   // -------------------- APP LOCK --------------------
 
+  int _failedPinAttempts = 0;
+  DateTime? _pinLockoutUntil;
+
+  int get pinLockoutRemainingSeconds {
+    if (_pinLockoutUntil == null) return 0;
+    final diff = _pinLockoutUntil!.difference(DateTime.now()).inSeconds;
+    return diff > 0 ? diff + 1 : 0;
+  }
+
+  int get failedPinAttempts => _failedPinAttempts;
+
   bool verifyPin(String entered) {
-    if (entered == _settings.appLockPin) {
+    if (pinLockoutRemainingSeconds > 0) {
+      return false;
+    }
+    if (ShopSettings.verifyStoredPin(entered, _settings.appLockPin)) {
       _isLocked = false;
+      _failedPinAttempts = 0;
+      _pinLockoutUntil = null;
+      // Auto-migrate legacy plaintext 4-digit PIN to salted SHA-256 hash
+      if (!_settings.appLockPin.startsWith(ShopSettings.pinHashPrefix)) {
+        _settings = _settings.copyWith(
+          appLockPin: ShopSettings.hashPin(entered),
+        );
+        unawaited(_settingsService.saveSettings(_settings));
+      }
       notifyListeners();
       return true;
     }
+    _failedPinAttempts++;
+    if (_failedPinAttempts >= 5) {
+      _pinLockoutUntil = DateTime.now().add(const Duration(seconds: 30));
+      _failedPinAttempts = 0;
+    }
+    notifyListeners();
     return false;
   }
 
   void lockApp() {
     if (isFullAccess &&
         _settings.appLockEnabled &&
-        _settings.appLockPin.isNotEmpty) {
+        ShopSettings.isPinConfigured(_settings.appLockPin)) {
       _isLocked = true;
       notifyListeners();
     }

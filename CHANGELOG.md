@@ -4,6 +4,29 @@ All notable changes to **Fruit Wholesale POS (Android)** are documented in this 
 
 ---
 
+## [v1.2.0] — 2026-12-16 (Build `1.2.0+11`)
+
+### 🔐 Major Security Hardening
+- **Asymmetric ECDSA P-256 Offline License Keys (`FW3`)**:
+  - Upgraded license verification to pure-Dart **ECDSA P-256** asymmetric cryptography (`FW3-YYYYMMDD-<86-char Base64URL>`). Only the public key is embedded in the POS app so license keys cannot be forged offline.
+  - Auto-trials now use `TRIAL-YYYYMMDD-...` keys strictly capped to ≤ 7 days, while existing v1/v2 keys remain backward-compatible through `2027-12-16`.
+- **Hardened Cloud Firestore Rules & Authenticated Cross-Device Sync**:
+  - Cross-Device Sync (`pos_phone_sync/{phoneKey}`) now authenticates with Firebase Auth Bearer tokens and enforces `owner_uid == request.auth.uid`, isolating every shop's synced database strictly to its owner.
+  - License registry (`pos_licenses/{deviceId}`) blocks collection scraping (`list` restricted to verified admin only), prevents un-revoking, resetting `trial_used`, tampering with admin comments, or self-granting plans > 7 days.
+- **Salted SHA-256 App Lock PINs, Lockout & Backup Exclusion**:
+  - 4-digit App Lock PINs are stored as salted SHA-256 hashes (legacy plaintext PINs auto-migrate on unlock), automatically excluded from JSON/Drive/Firebase backups, and protected by a **30-second cooldown after 5 failed attempts**.
+- **Auto-Updater, Manifest & Backup Storage Hardening**:
+  - In-app APK updater now enforces HTTPS GitHub download hosts (`github.com` / `*.githubusercontent.com`), strict filename sanitization, and cache-directory path containment.
+  - Set `android:allowBackup="false"` and `android:usesCleartextTraffic="false"` in `AndroidManifest.xml`.
+  - Restricted restored branding image extensions strictly to `.png`, `.jpg`, `.jpeg`, and `.webp`.
+  - Removed `google-services.json` from Git tracking and added `GOOGLE_SERVICES_JSON_B64` secret injection in CI.
+
+### ✨ New Features & Improvements
+- **Today's Payments Filter in Other Payments History**: Added a **Today / All** quick toggle in Other Payments History (with filtered count & total summary).
+- **CI/CD Upgrade**: Upgraded GitHub Actions workflows to Node 24 (`actions/checkout@v6`, `actions/setup-java@v5`, `actions/upload-artifact@v6`).
+
+---
+
 ## [v1.1.6] — 2026-12-15 (Build `1.1.6+10`)
 
 ### ✨ New Features & Improvements

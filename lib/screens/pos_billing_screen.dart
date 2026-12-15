@@ -227,89 +227,143 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
   Future<void> _openLaborHistorySheet() async {
     final state = context.read<AppState>();
     final s = state.strings;
-    final payments = state.recentLaborPayments;
+    final allPayments = state.recentLaborPayments;
+    final now = DateTime.now();
+    bool todayOnly = true;
 
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      builder: (ctx) => DraggableScrollableSheet(
-        expand: false,
-        initialChildSize: 0.65,
-        maxChildSize: 0.9,
-        builder: (ctx, scrollCtrl) => Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    '${s.laborHistory} (${payments.length})',
-                    style: Theme.of(context)
-                        .textTheme
-                        .titleMedium
-                        ?.copyWith(fontWeight: FontWeight.bold),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close),
-                    onPressed: () => Navigator.pop(ctx),
-                  ),
-                ],
-              ),
-            ),
-            const Divider(height: 1),
-            Expanded(
-              child: payments.isEmpty
-                  ? Center(child: Text(s.noData))
-                  : ListView.builder(
-                      controller: scrollCtrl,
-                      padding: const EdgeInsets.all(12),
-                      itemCount: payments.length,
-                      itemBuilder: (_, i) {
-                        final lp = payments[i];
-                        return Card(
-                          margin: const EdgeInsets.only(bottom: 8),
-                          child: ListTile(
-                            leading: const CircleAvatar(
-                              child: Icon(Icons.engineering_outlined),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          final payments = todayOnly
+              ? allPayments
+                  .where((lp) =>
+                      lp.paidAt.year == now.year &&
+                      lp.paidAt.month == now.month &&
+                      lp.paidAt.day == now.day)
+                  .toList()
+              : allPayments;
+          final totalAmt =
+              payments.fold<double>(0.0, (sum, lp) => sum + lp.amount);
+
+          return DraggableScrollableSheet(
+            expand: false,
+            initialChildSize: 0.70,
+            maxChildSize: 0.92,
+            builder: (ctx, scrollCtrl) => Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '${s.laborHistory} (${payments.length})',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .titleMedium
+                                  ?.copyWith(fontWeight: FontWeight.bold),
                             ),
-                            title: Text(
-                              '${lp.voucherNo} • ${lp.workerName}',
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.bold),
-                            ),
-                            subtitle: Text(
-                              '${_dateTimeFmt.format(lp.paidAt)}${lp.notes.isNotEmpty ? '\n${lp.notes}' : ''}',
-                            ),
-                            trailing: Text(
-                              '${s.currency} ${_money.format(lp.amount)}',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 15,
-                              ),
-                            ),
-                            onTap: () async {
-                              Navigator.pop(ctx);
-                              final rendered = await ReceiptRenderer
-                                  .renderLaborPaymentReceipt(
-                                payment: lp,
-                                settings: state.settings,
-                                strings: s,
-                              );
-                              if (!mounted) return;
-                              await ReceiptPreviewDialog.show(
-                                context,
-                                rendered: rendered,
-                                title: lp.voucherNo,
-                              );
-                            },
                           ),
-                        );
-                      },
-                    ),
+                          Text(
+                            '${s.currency} ${_money.format(totalAmt)}',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              color: Theme.of(context).colorScheme.primary,
+                            ),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.close),
+                            onPressed: () => Navigator.pop(ctx),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      SegmentedButton<bool>(
+                        showSelectedIcon: false,
+                        segments: [
+                          ButtonSegment<bool>(
+                            value: true,
+                            label: Text(
+                              s.t('අද ගෙවීම් (Today)', "Today's Payments"),
+                            ),
+                            icon: const Icon(Icons.today_outlined, size: 16),
+                          ),
+                          ButtonSegment<bool>(
+                            value: false,
+                            label: Text(
+                              s.t('සියලු ඉතිහාසය (All)', 'All History'),
+                            ),
+                            icon: const Icon(Icons.history, size: 16),
+                          ),
+                        ],
+                        selected: {todayOnly},
+                        onSelectionChanged: (sel) =>
+                            setSheetState(() => todayOnly = sel.first),
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1),
+                Expanded(
+                  child: payments.isEmpty
+                      ? Center(child: Text(s.noData))
+                      : ListView.builder(
+                          controller: scrollCtrl,
+                          padding: const EdgeInsets.all(12),
+                          itemCount: payments.length,
+                          itemBuilder: (_, i) {
+                            final lp = payments[i];
+                            return Card(
+                              margin: const EdgeInsets.only(bottom: 8),
+                              child: ListTile(
+                                leading: const CircleAvatar(
+                                  child: Icon(Icons.engineering_outlined),
+                                ),
+                                title: Text(
+                                  '${lp.voucherNo} • ${lp.workerName}',
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.bold),
+                                ),
+                                subtitle: Text(
+                                  '${_dateTimeFmt.format(lp.paidAt)}${lp.notes.isNotEmpty ? '\n${lp.notes}' : ''}',
+                                ),
+                                trailing: Text(
+                                  '${s.currency} ${_money.format(lp.amount)}',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 15,
+                                  ),
+                                ),
+                                onTap: () async {
+                                  Navigator.pop(ctx);
+                                  final rendered = await ReceiptRenderer
+                                      .renderLaborPaymentReceipt(
+                                    payment: lp,
+                                    settings: state.settings,
+                                    strings: s,
+                                  );
+                                  if (!mounted) return;
+                                  await ReceiptPreviewDialog.show(
+                                    context,
+                                    rendered: rendered,
+                                    title: lp.voucherNo,
+                                  );
+                                },
+                              ),
+                            );
+                          },
+                        ),
+                ),
+              ],
             ),
-          ],
-        ),
+          );
+        },
       ),
     );
   }

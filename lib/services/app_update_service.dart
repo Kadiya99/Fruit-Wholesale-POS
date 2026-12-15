@@ -31,7 +31,7 @@ class AppReleaseInfo {
 /// Checks GitHub Releases (`Kadiya99/Fruit-Wholesale-POS`), downloads release APKs
 /// with progress reporting, and triggers Android's native Package Installer.
 class AppUpdateService {
-  static const String currentVersion = '1.1.6';
+  static const String currentVersion = '1.2.0';
   static const String githubRepo = 'Kadiya99/Fruit-Wholesale-POS';
   static const _channel = MethodChannel('com.fruitpos/app_updater');
 
@@ -166,6 +166,31 @@ class AppUpdateService {
     return compareVersions(info.version, currentVersion) > 0;
   }
 
+  static bool isTrustedDownloadUrl(String? rawUrl) {
+    if (rawUrl == null || rawUrl.trim().isEmpty) return false;
+    final uri = Uri.tryParse(rawUrl.trim());
+    if (uri == null || uri.scheme.toLowerCase() != 'https') return false;
+    final host = uri.host.toLowerCase();
+    return host == 'github.com' ||
+        host.endsWith('.github.com') ||
+        host == 'githubusercontent.com' ||
+        host.endsWith('.githubusercontent.com');
+  }
+
+  static String sanitizeApkFileName(String? rawName, String version) {
+    final fallback =
+        'FruitWholesalePOS-${version.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_')}.apk';
+    if (rawName == null || rawName.trim().isEmpty) return fallback;
+    final base = p.basename(rawName.trim());
+    final cleaned = base.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
+    if (cleaned.isEmpty ||
+        cleaned.contains('..') ||
+        !cleaned.toLowerCase().endsWith('.apk')) {
+      return fallback;
+    }
+    return cleaned;
+  }
+
   /// Downloads the release APK with live progress (0.0 .. 1.0) and returns its file path.
   static Future<String> downloadApk({
     required AppReleaseInfo release,
@@ -174,6 +199,9 @@ class AppUpdateService {
     final url = release.apkDownloadUrl;
     if (url == null || url.isEmpty) {
       throw StateError('No APK file attached to release ${release.tagName}.');
+    }
+    if (!isTrustedDownloadUrl(url)) {
+      throw StateError('Refused untrusted update download URL.');
     }
 
     final client = http.Client();
@@ -187,11 +215,11 @@ class AppUpdateService {
 
       final total = response.contentLength ?? release.apkSizeBytes ?? 0;
       final cacheDir = await getTemporaryDirectory();
-      final fileName =
-          (release.apkFileName != null && release.apkFileName!.isNotEmpty)
-              ? release.apkFileName!
-              : 'FruitWholesalePOS-${release.version}.apk';
-      final outPath = p.join(cacheDir.path, fileName);
+      final fileName = sanitizeApkFileName(release.apkFileName, release.version);
+      final outPath = p.normalize(p.join(cacheDir.path, fileName));
+      if (!p.isWithin(p.normalize(cacheDir.path), outPath)) {
+        throw StateError('Unsafe update destination path.');
+      }
       final outFile = File(outPath);
       final sink = outFile.openWrite();
 
