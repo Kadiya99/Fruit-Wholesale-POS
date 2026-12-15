@@ -138,6 +138,10 @@ class Sale {
   final int? customerId;
   final String customerName;
   final PaymentMode paymentMode;
+  final bool isCheque;
+  final String chequeNo;
+  final bool includePreviousBalance;
+  final double previousCustomerBalance;
   final double laborCharge;
   final double transportCharge;
   final double discount;
@@ -156,6 +160,10 @@ class Sale {
     this.customerId,
     required this.customerName,
     required this.paymentMode,
+    this.isCheque = false,
+    this.chequeNo = '',
+    this.includePreviousBalance = false,
+    this.previousCustomerBalance = 0.0,
     this.laborCharge = 0.0,
     this.transportCharge = 0.0,
     this.discount = 0.0,
@@ -193,6 +201,10 @@ class Sale {
       'customer_id': customerId,
       'customer_name': customerName,
       'payment_mode': paymentMode.dbValue,
+      'is_cheque': isCheque ? 1 : 0,
+      'cheque_no': chequeNo,
+      'include_previous_balance': includePreviousBalance ? 1 : 0,
+      'previous_customer_balance': previousCustomerBalance,
       'labor_charge': laborCharge,
       'transport_charge': transportCharge,
       'discount': discount,
@@ -213,6 +225,14 @@ class Sale {
       customerId: map['customer_id'] as int?,
       customerName: map['customer_name'] as String,
       paymentMode: PaymentMode.fromDb(map['payment_mode'] as String),
+      isCheque: ((map['is_cheque'] as num?)?.toInt() ?? 0) == 1 ||
+          map['is_cheque'] == true,
+      chequeNo: (map['cheque_no'] as String?) ?? '',
+      includePreviousBalance:
+          ((map['include_previous_balance'] as num?)?.toInt() ?? 0) == 1 ||
+              map['include_previous_balance'] == true,
+      previousCustomerBalance:
+          (map['previous_customer_balance'] as num?)?.toDouble() ?? 0.0,
       laborCharge: (map['labor_charge'] as num?)?.toDouble() ?? 0.0,
       transportCharge: (map['transport_charge'] as num?)?.toDouble() ?? 0.0,
       discount: (map['discount'] as num?)?.toDouble() ?? 0.0,

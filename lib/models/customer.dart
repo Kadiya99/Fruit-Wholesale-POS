@@ -118,3 +118,47 @@ class CreditPayment {
     );
   }
 }
+
+/// Manual / pre-existing Old Credit entry recorded under Customers & Credit Log.
+class OldCreditEntry {
+  final int? id;
+  final String entryNo;
+  final int customerId;
+  final String customerName;
+  final double amount;
+  final String notes;
+  final DateTime recordedAt;
+
+  const OldCreditEntry({
+    this.id,
+    required this.entryNo,
+    required this.customerId,
+    this.customerName = '',
+    required this.amount,
+    this.notes = '',
+    required this.recordedAt,
+  });
+
+  Map<String, dynamic> toMap() {
+    return {
+      if (id != null) 'id': id,
+      'entry_no': entryNo,
+      'customer_id': customerId,
+      'amount': amount,
+      'notes': notes,
+      'recorded_at': recordedAt.toIso8601String(),
+    };
+  }
+
+  factory OldCreditEntry.fromMap(Map<String, dynamic> map) {
+    return OldCreditEntry(
+      id: map['id'] as int?,
+      entryNo: (map['entry_no'] as String?) ?? '',
+      customerId: (map['customer_id'] as num).toInt(),
+      customerName: (map['customer_name'] as String?) ?? '',
+      amount: (map['amount'] as num).toDouble(),
+      notes: (map['notes'] as String?) ?? '',
+      recordedAt: DateTime.parse(map['recorded_at'] as String),
+    );
+  }
+}

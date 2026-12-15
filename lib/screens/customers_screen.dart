@@ -189,12 +189,141 @@ class _CustomersScreenState extends State<CustomersScreen> {
     }
   }
 
-  Future<void> _showLedgerSheet(Customer customer) async {
+  Future<void> _showAddOldCreditDialog({Customer? preselected}) async {
     final state = context.read<AppState>();
     final s = state.strings;
-    final sales = await DatabaseService.instance.getSalesForCustomer(customer.id!);
-    final payments =
-        await DatabaseService.instance.getCreditPayments(customerId: customer.id!);
+    if (state.customers.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(s.t('පළමුව ගැනුම්කරුවෙක් එක් කරන්න',
+              'Please add a customer first')),
+        ),
+      );
+      return;
+    }
+
+    Customer selected = preselected ?? state.customers.first;
+    final amountCtrl = TextEditingController();
+    final notesCtrl = TextEditingController(
+      text: s.t('පැරණි ණය ශේෂය', 'Old credit balance'),
+    );
+    DateTime entryDate = DateTime.now();
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) => AlertDialog(
+          title: Text(s.addOldCredit),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                DropdownButtonFormField<int>(
+                  isExpanded: true,
+                  initialValue: selected.id,
+                  decoration: InputDecoration(
+                    labelText: s.selectCustomer,
+                    border: const OutlineInputBorder(),
+                  ),
+                  items: state.customers
+                      .map((c) => DropdownMenuItem<int>(
+                            value: c.id,
+                            child: Text(
+                              '${c.displayLabel} (${s.currency} ${_money.format(c.outstandingBalance)})',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ))
+                      .toList(),
+                  onChanged: preselected != null
+                      ? null
+                      : (id) {
+                          final match = state.customers.where((c) => c.id == id);
+                          if (match.isNotEmpty) {
+                            setDlgState(() => selected = match.first);
+                          }
+                        },
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: amountCtrl,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  decoration: InputDecoration(
+                    labelText: s.t('පැරණි ණය මුදල', 'Old Credit Amount'),
+                    prefixText: '${s.currency} ',
+                    border: const OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: notesCtrl,
+                  decoration: InputDecoration(
+                    labelText: s.notes,
+                    border: const OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    final picked = await showDatePicker(
+                      context: ctx,
+                      initialDate: entryDate,
+                      firstDate: DateTime(2020),
+                      lastDate: DateTime.now(),
+                    );
+                    if (picked != null) {
+                      setDlgState(() => entryDate = picked);
+                    }
+                  },
+                  icon: const Icon(Icons.calendar_today, size: 16),
+                  label: Text(
+                    '${s.date}: ${DateFormat('yyyy-MM-dd').format(entryDate)}',
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(s.cancel),
+            ),
+            FilledButton(
+              onPressed: () async {
+                final amt = double.tryParse(amountCtrl.text.trim()) ?? 0.0;
+                if (amt <= 0) return;
+                await state.recordOldCreditEntry(
+                  customer: selected,
+                  amount: amt,
+                  notes: notesCtrl.text.trim(),
+                  recordedAt: entryDate,
+                );
+                if (ctx.mounted) Navigator.pop(ctx, true);
+              },
+              child: Text(s.save),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (saved == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(s.t(
+            'පැරණි ණය සටහන එක් කරන ලදී',
+            'Old credit entry added & customer balance updated',
+          )),
+        ),
+      );
+    }
+  }
+
+  Future<void> _showGlobalOldCreditHistorySheet() async {
+    final state = context.read<AppState>();
+    final s = state.strings;
+    final entries = await state.getOldCreditEntries();
     if (!mounted) return;
 
     await showModalBottomSheet<void>(
@@ -202,51 +331,209 @@ class _CustomersScreenState extends State<CustomersScreen> {
       isScrollControlled: true,
       builder: (ctx) => DraggableScrollableSheet(
         expand: false,
-        initialChildSize: 0.75,
+        initialChildSize: 0.72,
         maxChildSize: 0.92,
+        builder: (ctx, scrollCtrl) => Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      s.oldCreditHistory,
+                      style: Theme.of(context)
+                          .textTheme
+                          .titleLarge
+                          ?.copyWith(fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                  FilledButton.icon(
+                    onPressed: () async {
+                      Navigator.pop(ctx);
+                      await _showAddOldCreditDialog();
+                    },
+                    icon: const Icon(Icons.add),
+                    label: Text(s.addOldCredit),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            Expanded(
+              child: entries.isEmpty
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Text(
+                          s.t(
+                            'පැරණි ණය සටහන් තවම නොමැත. ඉහත "පැරණි ණය එක් කරන්න" බොත්තම මගින් එක් කරන්න.',
+                            'No old credit entries yet. Tap "Add Old Credit" above to record a customer\'s pre-existing balance.',
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                    )
+                  : ListView.builder(
+                      controller: scrollCtrl,
+                      itemCount: entries.length,
+                      itemBuilder: (_, i) {
+                        final oc = entries[i];
+                        return ListTile(
+                          leading: const CircleAvatar(
+                            child: Icon(Icons.history_edu_outlined),
+                          ),
+                          title: Text(
+                            '${oc.entryNo} • ${oc.customerName}',
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                          subtitle: Text(
+                            '${_dateFmt.format(oc.recordedAt)}${oc.notes.isNotEmpty ? ' • ${oc.notes}' : ''}',
+                          ),
+                          trailing: Text(
+                            '+ ${s.currency} ${_money.format(oc.amount)}',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              color: Colors.orange.shade800,
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showLedgerSheet(Customer customer) async {
+    final state = context.read<AppState>();
+    final s = state.strings;
+    final sales = await DatabaseService.instance.getSalesForCustomer(customer.id!);
+    final payments =
+        await DatabaseService.instance.getCreditPayments(customerId: customer.id!);
+    final oldCredits =
+        await DatabaseService.instance.getOldCreditEntries(customerId: customer.id!);
+    if (!mounted) return;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.78,
+        maxChildSize: 0.94,
         builder: (ctx, scrollCtrl) => DefaultTabController(
-          length: 2,
+          length: 3,
           child: Column(
             children: [
               Padding(
                 padding: const EdgeInsets.all(16),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            customer.displayLabel,
-                            style: Theme.of(context)
-                                .textTheme
-                                .titleLarge
-                                ?.copyWith(fontWeight: FontWeight.bold),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                customer.displayLabel,
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .titleLarge
+                                    ?.copyWith(fontWeight: FontWeight.bold),
+                              ),
+                              Text(
+                                '${s.outstandingBalance}: ${s.currency} ${_money.format(customer.outstandingBalance)}',
+                                style: TextStyle(
+                                  color: Colors.red.shade700,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ],
                           ),
-                          Text(
-                            '${s.outstandingBalance}: ${s.currency} ${_money.format(customer.outstandingBalance)}',
-                            style: TextStyle(
-                              color: Colors.red.shade700,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ],
-                      ),
+                        ),
+                        IconButton(
+                          tooltip: s.printReport,
+                          icon: const Icon(Icons.print_outlined),
+                          onPressed: () async {
+                            final lines = <String>[
+                              '${s.outstandingBalance}: ${s.currency} ${_money.format(customer.outstandingBalance)}',
+                              ...oldCredits.map((oc) =>
+                                  '${oc.entryNo} ${_dateFmt.format(oc.recordedAt)} +${_money.format(oc.amount)} (${oc.notes})'),
+                              ...sales.take(12).map((sl) =>
+                                  '${sl.invoiceNo} ${_dateFmt.format(sl.createdAt)} ${s.currency} ${_money.format(sl.totalAmount)} (Due: ${_money.format(sl.remainingBalance)})'),
+                              ...payments.take(12).map((p) =>
+                                  '${p.receiptNo} ${_dateFmt.format(p.paidAt)} -${_money.format(p.amount)}'),
+                            ];
+                            final summary = DailyReportSummary(
+                              date: DateTime.now(),
+                              totalSales: customer.outstandingBalance,
+                              cashSales: 0,
+                              partialCashCollected: 0,
+                              creditGiven: customer.outstandingBalance,
+                              creditPaymentsCollected: 0,
+                              totalCommission: 0,
+                              invoiceCount: sales.length,
+                            );
+                            final rendered = await ReceiptRenderer
+                                .renderDailySalesReportReceipt(
+                              summary: summary,
+                              settings: state.settings,
+                              strings: s,
+                              sectionTitle:
+                                  '${s.oldCreditHistory}: ${customer.name}',
+                              detailLines: lines,
+                            );
+                            if (!mounted) return;
+                            await ReceiptPreviewDialog.show(
+                              context,
+                              rendered: rendered,
+                              title: customer.name,
+                            );
+                          },
+                        ),
+                      ],
                     ),
-                    FilledButton.icon(
-                      onPressed: () {
-                        Navigator.pop(ctx);
-                        _showCreditPaymentDialog(customer);
-                      },
-                      icon: const Icon(Icons.payments),
-                      label: Text(s.settleCredit),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: () async {
+                              Navigator.pop(ctx);
+                              await _showAddOldCreditDialog(
+                                  preselected: customer);
+                            },
+                            icon: const Icon(Icons.history_edu_outlined,
+                                size: 18),
+                            label: Text(s.addOldCredit),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: FilledButton.icon(
+                            onPressed: () {
+                              Navigator.pop(ctx);
+                              _showCreditPaymentDialog(customer);
+                            },
+                            icon: const Icon(Icons.payments, size: 18),
+                            label: Text(s.settleCredit),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
               ),
               TabBar(
+                isScrollable: true,
                 tabs: [
+                  Tab(text: '${s.oldCreditHistory} (${oldCredits.length})'),
                   Tab(text: '${s.creditInvoices} (${sales.length})'),
                   Tab(text: '${s.paymentHistory} (${payments.length})'),
                 ],
@@ -254,18 +541,40 @@ class _CustomersScreenState extends State<CustomersScreen> {
               Expanded(
                 child: TabBarView(
                   children: [
-                    sales.isEmpty
+                    oldCredits.isEmpty
                         ? Center(child: Text(s.noData))
                         : ListView.builder(
                             controller: scrollCtrl,
+                            itemCount: oldCredits.length,
+                            itemBuilder: (_, i) {
+                              final oc = oldCredits[i];
+                              return ListTile(
+                                leading: const Icon(Icons.history_edu_outlined),
+                                title: Text(
+                                  '${oc.entryNo} — +${s.currency} ${_money.format(oc.amount)}',
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.bold),
+                                ),
+                                subtitle: Text(
+                                  '${_dateFmt.format(oc.recordedAt)}${oc.notes.isNotEmpty ? ' • ${oc.notes}' : ''}',
+                                ),
+                              );
+                            },
+                          ),
+                    sales.isEmpty
+                        ? Center(child: Text(s.noData))
+                        : ListView.builder(
                             itemCount: sales.length,
                             itemBuilder: (_, i) {
                               final sale = sales[i];
+                              final statusText = sale.remainingBalance > 0.001
+                                  ? '${s.balanceDue}: ${_money.format(sale.remainingBalance)}'
+                                  : s.t('පියවා ඇත', 'Settled');
                               return ListTile(
                                 title: Text(
-                                    '${sale.invoiceNo} — ${s.currency} ${_money.format(sale.totalAmount)}'),
+                                    '${sale.invoiceNo}${sale.isCheque ? ' [CHEQUE]' : ''} — ${s.currency} ${_money.format(sale.totalAmount)}'),
                                 subtitle: Text(
-                                    '${_dateFmt.format(sale.createdAt)} | ${s.rcPaid}: ${_money.format(sale.paidAmount)} | ${s.balanceDue}: ${_money.format(sale.balanceAmount)}'),
+                                    '${_dateFmt.format(sale.createdAt)} | ${s.rcPaid}: ${_money.format(sale.effectivePaidAmount)} | $statusText'),
                                 trailing: const Icon(Icons.receipt_outlined),
                                 onTap: () async {
                                   final rendered =
@@ -278,8 +587,25 @@ class _CustomersScreenState extends State<CustomersScreen> {
                                   await ReceiptPreviewDialog.show(
                                     context,
                                     rendered: rendered,
-                                    title: sale.invoiceNo,
+                                    title: sale.isCheque
+                                        ? '${sale.invoiceNo} — ${s.customerCopy}'
+                                        : sale.invoiceNo,
                                   );
+                                  if (sale.isCheque && mounted) {
+                                    final shopCopy = await ReceiptRenderer
+                                        .renderSaleReceipt(
+                                      sale: sale,
+                                      settings: state.settings,
+                                      strings: s,
+                                      isShopCopy: true,
+                                    );
+                                    if (!mounted) return;
+                                    await ReceiptPreviewDialog.show(
+                                      context,
+                                      rendered: shopCopy,
+                                      title: '${sale.invoiceNo} — ${s.shopCopy}',
+                                    );
+                                  }
                                 },
                               );
                             },
@@ -340,6 +666,11 @@ class _CustomersScreenState extends State<CustomersScreen> {
       appBar: AppBar(
         title: Text(s.customersTitle),
         actions: [
+          TextButton.icon(
+            onPressed: _showGlobalOldCreditHistorySheet,
+            icon: const Icon(Icons.history_edu_outlined, size: 18),
+            label: Text(s.t('පැරණි ණය', 'Old Credit')),
+          ),
           IconButton(
             tooltip: s.addCustomer,
             icon: const Icon(Icons.person_add_alt_1),

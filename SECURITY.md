@@ -6,8 +6,8 @@ Security fixes and patches are actively provided for the latest release line acr
 
 | Version | Supported | Notes |
 | --- | :---: | --- |
-| `v1.1.4_patch_02` | ✅ Yes | Current release — receives security & bug-fix patches |
-| `v1.1.4_patch_01` / `v1.1.4` | ⚠️ Upgrade | Please upgrade to `v1.1.4_patch_02` |
+| `v1.1.6` | ✅ Yes | Current release — receives security & bug-fix patches |
+| `v1.1.5` / `v1.1.4_patch_02` | ⚠️ Upgrade | Please upgrade to `v1.1.6` |
 | `< v1.1.4` | ❌ No | End of support; upgrade to the latest release |
 
 ---
@@ -20,7 +20,7 @@ If you discover a security vulnerability in **Fruit Wholesale POS** (Android or 
 - **Direct Contact**: SMS / WhatsApp `+94750750651` with a brief summary and reproduction steps.
 
 ### What to Include in Your Report
-1. Affected platform (**Android APK** or **Windows `.exe` / `.jar`**) and exact app version (e.g. `v1.1.4_patch_02`).
+1. Affected platform (**Android APK** or **Windows `.exe` / `.jar`**) and exact app version (e.g. `v1.1.6`).
 2. Clear steps to reproduce the issue or proof-of-concept details.
 3. Potential impact (e.g. local data exposure, cloud sync isolation, receipt/printer command injection, licensing bypass).
 

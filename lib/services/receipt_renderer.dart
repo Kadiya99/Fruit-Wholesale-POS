@@ -246,6 +246,7 @@ class ReceiptRenderer {
     required Sale sale,
     required ShopSettings settings,
     required AppStrings strings,
+    bool isShopCopy = false,
   }) async {
     final width = settings.paperWidth.pixelWidth;
     final lines = <_ReceiptElement>[];
@@ -253,6 +254,14 @@ class ReceiptRenderer {
     _addShopHeaderLines(lines, settings, strings, width);
 
     lines.add(_Divider(doubleLine: true));
+    if (sale.isCheque) {
+      lines.add(_TextLine(
+        isShopCopy ? '*** ${strings.shopCopy} ***' : '*** ${strings.customerCopy} ***',
+        fontSize: width > 400 ? 19 : 14,
+        bold: true,
+        align: TextAlign.center,
+      ));
+    }
     lines.add(_KeyValueLine(strings.rcBillNo, sale.invoiceNo));
     lines.add(_KeyValueLine(
       '${strings.date}: ${_dateFmt.format(sale.createdAt)}',
@@ -347,10 +356,34 @@ class ReceiptRenderer {
         bold: true,
       ));
     }
+    if (sale.includePreviousBalance && sale.previousCustomerBalance > 0.001) {
+      lines.add(_Divider());
+      lines.add(_KeyValueLine(
+        strings.previousCreditBalance,
+        '${strings.currency} ${_moneyFmt.format(sale.previousCustomerBalance)}',
+      ));
+      final combinedDue = sale.previousCustomerBalance + sale.remainingBalance;
+      lines.add(_KeyValueLine(
+        strings.totalOutstandingWithBill,
+        '${strings.currency} ${_moneyFmt.format(combinedDue)}',
+        bold: true,
+        large: true,
+      ));
+    }
+    final modeLabel = sale.isCheque
+        ? strings.t('ණයට - චෙක්පත් (Credit - Cheque)', 'Credit (Cheque)')
+        : _paymentModeLabel(sale.paymentMode, strings);
     lines.add(_KeyValueLine(
       strings.rcPaymentMethod,
-      _paymentModeLabel(sale.paymentMode, strings),
+      modeLabel,
     ));
+    if (sale.isCheque && sale.chequeNo.trim().isNotEmpty) {
+      lines.add(_KeyValueLine(
+        strings.t('චෙක්පත් අංකය', 'Cheque No'),
+        sale.chequeNo.trim(),
+        bold: true,
+      ));
+    }
     _addBankDetailsLines(
       lines,
       settings,
@@ -359,6 +392,22 @@ class ReceiptRenderer {
       forceShow: sale.paymentMode == PaymentMode.bank,
     );
     lines.add(_Divider());
+    if (isShopCopy) {
+      lines.add(_Spacer(width > 400 ? 74.0 : 56.0));
+      lines.add(_TextLine(
+        '................................',
+        fontSize: width > 400 ? 18 : 14,
+        align: TextAlign.center,
+      ));
+      lines.add(_TextLine(
+        strings.customerSignature,
+        fontSize: width > 400 ? 18 : 14,
+        bold: true,
+        align: TextAlign.center,
+      ));
+      lines.add(_Spacer(8.0));
+      lines.add(_Divider());
+    }
     _addFooterLines(lines, settings, strings, width);
     lines.add(_Divider(doubleLine: true));
 
@@ -409,6 +458,12 @@ class ReceiptRenderer {
         strings.cashSales,
         '${strings.currency} ${_moneyFmt.format(summary.cashSales + summary.partialCashCollected)}',
       ));
+      if (summary.bankSales > 0.001) {
+        lines.add(_KeyValueLine(
+          strings.bankSales,
+          '${strings.currency} ${_moneyFmt.format(summary.bankSales)}',
+        ));
+      }
       lines.add(_KeyValueLine(
         strings.creditSales,
         '${strings.currency} ${_moneyFmt.format(summary.creditGiven)}',
@@ -976,7 +1031,9 @@ class ReceiptRenderer {
     }
 
     for (final el in elements) {
-      if (el is _Divider) {
+      if (el is _Spacer) {
+        yCursor += el.height;
+      } else if (el is _Divider) {
         painters.add(_MeasuredDivider(y: yCursor, doubleLine: el.doubleLine));
         yCursor += el.doubleLine ? 16.0 : 12.0;
       } else if (el is _TextLine) {
@@ -1348,6 +1405,11 @@ sealed class _ReceiptElement {}
 class _Divider extends _ReceiptElement {
   final bool doubleLine;
   _Divider({this.doubleLine = false});
+}
+
+class _Spacer extends _ReceiptElement {
+  final double height;
+  _Spacer(this.height);
 }
 
 class _TextLine extends _ReceiptElement {

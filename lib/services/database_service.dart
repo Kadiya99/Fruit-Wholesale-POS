@@ -71,7 +71,7 @@ class DatabaseService {
   DatabaseService._();
   static final DatabaseService instance = DatabaseService._();
 
-  static const int _dbVersion = 6;
+  static const int _dbVersion = 7;
   static const String _dbName = 'fruit_wholesale_pos.db';
 
   Database? _db;
@@ -148,6 +148,10 @@ class DatabaseService {
         customer_id INTEGER,
         customer_name TEXT NOT NULL,
         payment_mode TEXT NOT NULL,
+        is_cheque INTEGER NOT NULL DEFAULT 0,
+        cheque_no TEXT NOT NULL DEFAULT '',
+        include_previous_balance INTEGER NOT NULL DEFAULT 0,
+        previous_customer_balance REAL NOT NULL DEFAULT 0,
         labor_charge REAL NOT NULL DEFAULT 0,
         transport_charge REAL NOT NULL DEFAULT 0,
         discount REAL NOT NULL DEFAULT 0,
@@ -219,6 +223,7 @@ class DatabaseService {
 
     await _createV2Tables(db);
     await _createV5Tables(db);
+    await _createV7Tables(db);
 
     await db.execute(
         'CREATE INDEX idx_batches_vendor ON fruit_batches(vendor_id)');
@@ -339,6 +344,50 @@ class DatabaseService {
         'REAL NOT NULL DEFAULT 0',
       );
     }
+    if (oldVersion < 7) {
+      await _addColumnIfMissing(
+        db,
+        'sales',
+        'is_cheque',
+        'INTEGER NOT NULL DEFAULT 0',
+      );
+      await _addColumnIfMissing(
+        db,
+        'sales',
+        'cheque_no',
+        "TEXT NOT NULL DEFAULT ''",
+      );
+      await _addColumnIfMissing(
+        db,
+        'sales',
+        'include_previous_balance',
+        'INTEGER NOT NULL DEFAULT 0',
+      );
+      await _addColumnIfMissing(
+        db,
+        'sales',
+        'previous_customer_balance',
+        'REAL NOT NULL DEFAULT 0',
+      );
+      await _createV7Tables(db);
+    }
+  }
+
+  Future<void> _createV7Tables(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS old_credit_entries (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        entry_no TEXT NOT NULL UNIQUE,
+        customer_id INTEGER NOT NULL,
+        amount REAL NOT NULL,
+        notes TEXT NOT NULL DEFAULT '',
+        recorded_at TEXT NOT NULL,
+        FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE CASCADE
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_old_credit_entries_customer ON old_credit_entries(customer_id, recorded_at)',
+    );
   }
 
   Future<void> _createV5Tables(Database db) async {
@@ -733,6 +782,10 @@ class DatabaseService {
         customerId: sale.customerId,
         customerName: sale.customerName,
         paymentMode: sale.paymentMode,
+        isCheque: sale.isCheque,
+        chequeNo: sale.chequeNo,
+        includePreviousBalance: sale.includePreviousBalance,
+        previousCustomerBalance: sale.previousCustomerBalance,
         laborCharge: sale.laborCharge,
         transportCharge: sale.transportCharge,
         discount: sale.discount,
@@ -1073,6 +1126,65 @@ class DatabaseService {
       ORDER BY cp.paid_at DESC, cp.id DESC
     ''', [start.toIso8601String(), end.toIso8601String()]);
     return rows.map(CreditPayment.fromMap).toList();
+  }
+
+  // -------------------- OLD CREDIT HISTORY ENTRIES --------------------
+
+  Future<String> generateNextOldCreditNo() async {
+    final db = await database;
+    final rows =
+        await db.rawQuery('SELECT MAX(id) AS max_id FROM old_credit_entries');
+    final maxId = (rows.first['max_id'] as num?)?.toInt() ?? 0;
+    return '#OC-${1001 + maxId}';
+  }
+
+  Future<OldCreditEntry> recordOldCreditEntry({
+    required Customer customer,
+    required double amount,
+    String notes = '',
+    DateTime? recordedAt,
+  }) async {
+    final db = await database;
+    final entryNo = await generateNextOldCreditNo();
+    final when = recordedAt ?? DateTime.now();
+    return db.transaction((txn) async {
+      final entry = OldCreditEntry(
+        entryNo: entryNo,
+        customerId: customer.id!,
+        customerName: customer.displayLabel,
+        amount: double.parse(amount.toStringAsFixed(2)),
+        notes: notes.trim(),
+        recordedAt: when,
+      );
+      final id = await txn.insert('old_credit_entries', entry.toMap());
+      await txn.rawUpdate(
+        'UPDATE customers SET outstanding_balance = outstanding_balance + ? WHERE id = ?',
+        [entry.amount, customer.id],
+      );
+      return OldCreditEntry(
+        id: id,
+        entryNo: entry.entryNo,
+        customerId: entry.customerId,
+        customerName: entry.customerName,
+        amount: entry.amount,
+        notes: entry.notes,
+        recordedAt: entry.recordedAt,
+      );
+    });
+  }
+
+  Future<List<OldCreditEntry>> getOldCreditEntries({int? customerId}) async {
+    final db = await database;
+    final where = customerId != null ? 'WHERE oc.customer_id = ?' : '';
+    final args = customerId != null ? [customerId] : <Object?>[];
+    final rows = await db.rawQuery('''
+      SELECT oc.*, c.name AS customer_name
+      FROM old_credit_entries oc
+      INNER JOIN customers c ON c.id = oc.customer_id
+      $where
+      ORDER BY oc.recorded_at DESC, oc.id DESC
+    ''', args);
+    return rows.map(OldCreditEntry.fromMap).toList();
   }
 
   // -------------------- CREDIT PAYMENTS --------------------
@@ -1779,6 +1891,7 @@ class DatabaseService {
       'sale_items',
       'sale_returns',
       'credit_payments',
+      'old_credit_entries',
       'labor_payments',
     ];
     final data = <String, dynamic>{
@@ -1803,6 +1916,7 @@ class DatabaseService {
       'sale_items',
       'sale_returns',
       'credit_payments',
+      'old_credit_entries',
       'labor_payments',
     ];
     final deleteOrder = insertOrder.reversed.toList();
@@ -1814,11 +1928,20 @@ class DatabaseService {
       for (final table in insertOrder) {
         final rows = data[table];
         if (rows is List) {
+          final colInfo = await txn.rawQuery('PRAGMA table_info($table)');
+          final validCols = colInfo.map((c) => c['name'].toString()).toSet();
           for (final item in rows) {
-            if (item is Map<String, dynamic>) {
-              await txn.insert(table, item);
-            } else if (item is Map) {
-              await txn.insert(table, Map<String, dynamic>.from(item));
+            if (item is Map) {
+              final filtered = <String, dynamic>{};
+              for (final entry in item.entries) {
+                final k = entry.key.toString();
+                if (validCols.contains(k)) {
+                  filtered[k] = entry.value;
+                }
+              }
+              if (filtered.isNotEmpty) {
+                await txn.insert(table, filtered);
+              }
             }
           }
         }

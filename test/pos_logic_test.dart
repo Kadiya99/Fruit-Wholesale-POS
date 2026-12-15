@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fruit_wholesale_pos/l10n/app_strings.dart';
+import 'package:fruit_wholesale_pos/models/customer.dart';
 import 'package:fruit_wholesale_pos/models/fruit_batch.dart';
 import 'package:fruit_wholesale_pos/models/fruit_catalog_item.dart';
 import 'package:fruit_wholesale_pos/models/labor_payment.dart';
@@ -497,5 +498,45 @@ void main() {
     expect(restored.bankBranch, 'Kandy');
     expect(restored.showBankDetailsOnBill, isTrue);
     expect(restored.recentBillsLimit, 0);
+  });
+
+  test('v1.1.6 Cheque Credit bill fields, optional Previous Credit Balance, and OldCreditEntry round-trip', () {
+    final sale = Sale(
+      invoiceNo: '#INV-10101',
+      customerId: 7,
+      customerName: 'Nimal (Nimal Fruits)',
+      paymentMode: PaymentMode.credit,
+      isCheque: true,
+      chequeNo: 'CHQ-558899',
+      includePreviousBalance: true,
+      previousCustomerBalance: 12500.0,
+      totalAmount: 8000.0,
+      paidAmount: 0.0,
+      balanceAmount: 8000.0,
+      commissionTotal: 800.0,
+      createdAt: DateTime(2026, 12, 15, 10, 30),
+    );
+    final restoredSale = Sale.fromMap(sale.toMap());
+    expect(restoredSale.isCheque, isTrue);
+    expect(restoredSale.chequeNo, 'CHQ-558899');
+    expect(restoredSale.includePreviousBalance, isTrue);
+    expect(restoredSale.previousCustomerBalance, 12500.0);
+
+    final oc = OldCreditEntry(
+      id: 1,
+      entryNo: '#OC-1001',
+      customerId: 7,
+      customerName: 'Nimal',
+      amount: 12500.0,
+      notes: 'Old book balance',
+      recordedAt: DateTime(2026, 12, 1),
+    );
+    final restoredOc = OldCreditEntry.fromMap({
+      ...oc.toMap(),
+      'customer_name': 'Nimal',
+    });
+    expect(restoredOc.entryNo, '#OC-1001');
+    expect(restoredOc.amount, 12500.0);
+    expect(restoredOc.notes, 'Old book balance');
   });
 }

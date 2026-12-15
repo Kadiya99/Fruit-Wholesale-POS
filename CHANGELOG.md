@@ -4,6 +4,29 @@ All notable changes to **Fruit Wholesale POS (Android)** are documented in this 
 
 ---
 
+## [v1.1.6] — 2026-12-15 (Build `1.1.6+10`)
+
+### ✨ New Features & Improvements
+- **Cheque Payment Option under Credit Billing (2-Bill Print + Shop Copy Signature Space)**:
+  - When selecting **Credit** payment in POS Billing, toggle **Cheque Payment** (with optional Cheque No / Bank).
+  - Automatically generates and prints **2 distinct bills**:
+    1. **Customer Copy** (`*** CUSTOMER COPY ***`)
+    2. **Shop Copy** (`*** SHOP COPY ***`) featuring a dedicated **Customer Signature** space placed cleanly between the bill end and the receipt footer.
+  - Cheque bills display a `[CHEQUE]` badge in Recent Bills & Customer Ledgers and support reprinting both copies.
+- **Old Credit History in Customers & Credit Log**:
+  - Added **Old Credit History** option in the Customers top bar and inside every customer's ledger sheet (3 tabs: **Old Credit History**, **Credit Invoices**, **Payments** + **Print History**).
+  - Record pre-existing / opening **Old Credit** entries (`#OC-1001`) with amount, date, and notes — automatically updates the customer's outstanding balance and syncs across backups & Firebase.
+- **Optional Customer Credit Balance on Bill**:
+  - When selecting a registered customer with an outstanding balance in POS Billing, an optional **"Include Customer Credit Balance on Bill"** checkbox appears.
+  - When enabled, the printed bill displays **Previous Credit Balance** and **Total Outstanding Balance** (without double-counting the old balance).
+
+### 🐛 Bug Fixes & Code Audit Improvements
+- **Safe Cross-Version Backup Restore**: `DatabaseService.importDatabaseFromMap` now inspects live table columns via `PRAGMA table_info` before inserting rows, preventing schema mismatch errors when restoring backups across versions.
+- **Printed Daily Sales Report Bank Row**: Added `Bank Sales` line to the printed thermal Daily Sales Report receipt.
+- **Customer Cross-Device Sync Fix**: Adding or editing a customer now triggers background Firebase / Cross-Device sync immediately.
+
+---
+
 ## [v1.1.5] — 2026-12-14 (Build `1.1.5+9`)
 
 ### ✨ New Features & Improvements

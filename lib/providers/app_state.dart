@@ -112,7 +112,7 @@ class AppState extends ChangeNotifier {
     final fbReady = await FirebaseSyncService.ensureInitialized();
     AppLogService.instance.info(
       'System',
-      'App started (v1.1.5)',
+      'App started (v1.1.6)',
       details:
           'DeviceID: $_deviceId | Plan: ${isFullAccess ? 'Full Access' : 'Free Tier'} | Firebase: ${fbReady ? (firebaseProjectId ?? 'Connected') : 'Not configured'}${_appSignatureSha1.isNotEmpty ? ' | SHA-1: $_appSignatureSha1' : ''}',
     );
@@ -1062,12 +1062,34 @@ class AppState extends ChangeNotifier {
       createdAt: DateTime.now(),
     ));
     await refreshAll();
+    _triggerBackgroundFirebaseSync();
   }
 
   Future<void> updateCustomer(Customer customer) async {
     await _db.updateCustomer(customer);
     await refreshAll();
+    _triggerBackgroundFirebaseSync();
   }
+
+  Future<OldCreditEntry> recordOldCreditEntry({
+    required Customer customer,
+    required double amount,
+    String notes = '',
+    DateTime? recordedAt,
+  }) async {
+    final entry = await _db.recordOldCreditEntry(
+      customer: customer,
+      amount: amount,
+      notes: notes,
+      recordedAt: recordedAt,
+    );
+    await refreshAll();
+    _triggerBackgroundFirebaseSync();
+    return entry;
+  }
+
+  Future<List<OldCreditEntry>> getOldCreditEntries({int? customerId}) =>
+      _db.getOldCreditEntries(customerId: customerId);
 
   Future<CreditPayment> recordCreditPayment({
     required Customer customer,
@@ -1110,6 +1132,9 @@ class AppState extends ChangeNotifier {
     required PaymentMode paymentMode,
     required List<SaleItem> items,
     required double paidAmount,
+    bool isCheque = false,
+    String chequeNo = '',
+    bool includePreviousBalance = false,
     double laborCharge = 0.0,
     double transportCharge = 0.0,
     double discount = 0.0,
@@ -1149,11 +1174,21 @@ class AppState extends ChangeNotifier {
         break;
     }
 
+    final effectiveCheque = effectiveMode == PaymentMode.credit && isCheque;
+    final effectiveIncludePrev =
+        customer != null && includePreviousBalance && customer.outstandingBalance > 0.001;
+    final prevBalSnapshot =
+        effectiveIncludePrev ? customer.outstandingBalance : 0.0;
+
     final sale = Sale(
       invoiceNo: invoiceNo,
       customerId: customer?.id,
       customerName: customer?.displayLabel ?? walkInName,
       paymentMode: effectiveMode,
+      isCheque: effectiveCheque,
+      chequeNo: effectiveCheque ? chequeNo.trim() : '',
+      includePreviousBalance: effectiveIncludePrev,
+      previousCustomerBalance: prevBalSnapshot,
       laborCharge: effectiveLabor,
       transportCharge: effectiveTransport,
       discount: effectiveDiscount,

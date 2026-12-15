@@ -28,6 +28,8 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
   FruitBatch? _selectedBatch;
   Customer? _selectedCustomer;
   PaymentMode _paymentMode = PaymentMode.cash;
+  bool _isCheque = false;
+  bool _includePrevBalance = false;
 
   /// When a Boxes batch is selected: `true` = price per Box, `false` = price per KG
   bool _priceByBox = true;
@@ -39,6 +41,7 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
   final _transportCtrl = TextEditingController();
   final _discountCtrl = TextEditingController();
   final _paidCtrl = TextEditingController();
+  final _chequeNoCtrl = TextEditingController();
   final _notesCtrl = TextEditingController();
 
   final List<SaleItem> _cart = [];
@@ -53,6 +56,7 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
     _transportCtrl.dispose();
     _discountCtrl.dispose();
     _paidCtrl.dispose();
+    _chequeNoCtrl.dispose();
     _notesCtrl.dispose();
     super.dispose();
   }
@@ -672,27 +676,51 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
         paymentMode: _paymentMode,
         items: List<SaleItem>.from(_cart),
         paidAmount: paid,
+        isCheque: _paymentMode == PaymentMode.credit && _isCheque,
+        chequeNo: _chequeNoCtrl.text.trim(),
+        includePreviousBalance: _includePrevBalance,
         laborCharge: _laborCharge,
         transportCharge: _transportCharge,
         discount: _discount,
         notes: _notesCtrl.text.trim(),
       );
 
-      final rendered = await ReceiptRenderer.renderSaleReceipt(
+      final renderedCustomer = await ReceiptRenderer.renderSaleReceipt(
         sale: savedSale,
         settings: state.settings,
         strings: s,
+        isShopCopy: false,
       );
+      final RenderedReceipt? renderedShop = savedSale.isCheque
+          ? await ReceiptRenderer.renderSaleReceipt(
+              sale: savedSale,
+              settings: state.settings,
+              strings: s,
+              isShopCopy: true,
+            )
+          : null;
 
       if (printDirectly) {
         try {
           await ThermalPrinterService().printUsingSettings(
             settings: state.settings,
-            escPosBytes: rendered.escPosBytes,
+            escPosBytes: renderedCustomer.escPosBytes,
           );
+          if (renderedShop != null) {
+            await Future<void>.delayed(const Duration(milliseconds: 600));
+            await ThermalPrinterService().printUsingSettings(
+              settings: state.settings,
+              escPosBytes: renderedShop.escPosBytes,
+            );
+          }
           _showSnack(
-            s.t('බිල සුරැක මුද්‍රණය කරන ලදී (${savedSale.invoiceNo})',
-                'Saved & printed (${savedSale.invoiceNo})'),
+            renderedShop != null
+                ? s.t(
+                    'චෙක්පත් බිල්පත් 2ම (පාරිභෝගික + ආයතන) මුද්‍රණය කරන ලදී (${savedSale.invoiceNo})',
+                    'Saved & printed 2 Cheque copies: Customer + Shop (${savedSale.invoiceNo})',
+                  )
+                : s.t('බිල සුරැක මුද්‍රණය කරන ලදී (${savedSale.invoiceNo})',
+                    'Saved & printed (${savedSale.invoiceNo})'),
           );
         } catch (printErr) {
           if (mounted) {
@@ -703,18 +731,36 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
             );
             await ReceiptPreviewDialog.show(
               context,
-              rendered: rendered,
-              title: savedSale.invoiceNo,
+              rendered: renderedCustomer,
+              title: renderedShop != null
+                  ? '${savedSale.invoiceNo} — ${s.customerCopy}'
+                  : savedSale.invoiceNo,
             );
+            if (renderedShop != null && mounted) {
+              await ReceiptPreviewDialog.show(
+                context,
+                rendered: renderedShop,
+                title: '${savedSale.invoiceNo} — ${s.shopCopy}',
+              );
+            }
           }
         }
       } else {
         if (mounted) {
           await ReceiptPreviewDialog.show(
             context,
-            rendered: rendered,
-            title: savedSale.invoiceNo,
+            rendered: renderedCustomer,
+            title: renderedShop != null
+                ? '${savedSale.invoiceNo} — ${s.customerCopy}'
+                : savedSale.invoiceNo,
           );
+          if (renderedShop != null && mounted) {
+            await ReceiptPreviewDialog.show(
+              context,
+              rendered: renderedShop,
+              title: '${savedSale.invoiceNo} — ${s.shopCopy}',
+            );
+          }
         }
       }
 
@@ -724,10 +770,13 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
         _selectedBatch = null;
         _selectedCustomer = null;
         _paymentMode = PaymentMode.cash;
+        _isCheque = false;
+        _includePrevBalance = false;
         _laborCtrl.clear();
         _transportCtrl.clear();
         _discountCtrl.clear();
         _paidCtrl.clear();
+        _chequeNoCtrl.clear();
         _notesCtrl.clear();
         _saving = false;
       });
@@ -1275,9 +1324,61 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
                         );
                         return;
                       }
-                      setState(() => _paymentMode = next);
+                      setState(() {
+                        _paymentMode = next;
+                        if (next != PaymentMode.credit) {
+                          _isCheque = false;
+                        }
+                      });
                     },
                   ),
+                  if (_paymentMode == PaymentMode.credit) ...[
+                    const SizedBox(height: 8),
+                    Container(
+                      decoration: BoxDecoration(
+                        color: Theme.of(context)
+                            .colorScheme
+                            .secondaryContainer
+                            .withValues(alpha: 0.35),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Column(
+                        children: [
+                          SwitchListTile(
+                            dense: true,
+                            contentPadding:
+                                const EdgeInsets.symmetric(horizontal: 10),
+                            secondary:
+                                const Icon(Icons.request_quote_outlined),
+                            title: Text(
+                              s.chequePayment,
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w600),
+                            ),
+                            subtitle: Text(
+                              s.chequePaymentHint,
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                            value: _isCheque,
+                            onChanged: (v) => setState(() => _isCheque = v),
+                          ),
+                          if (_isCheque)
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+                              child: TextField(
+                                controller: _chequeNoCtrl,
+                                decoration: InputDecoration(
+                                  labelText: s.chequeNoLabel,
+                                  prefixIcon: const Icon(Icons.numbers),
+                                  border: const OutlineInputBorder(),
+                                  isDense: true,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
                   if (_paymentMode == PaymentMode.bank) ...[
                     const SizedBox(height: 8),
                     Container(
@@ -1325,7 +1426,12 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
                         allowWalkIn: true,
                       );
                       if (!cancelled && mounted) {
-                        setState(() => _selectedCustomer = picked);
+                        setState(() {
+                          _selectedCustomer = picked;
+                          if (picked == null || picked.outstandingBalance <= 0.001) {
+                            _includePrevBalance = false;
+                          }
+                        });
                       }
                     },
                     child: InputDecorator(
@@ -1336,8 +1442,10 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
                         suffixIcon: _selectedCustomer != null
                             ? IconButton(
                                 icon: const Icon(Icons.clear),
-                                onPressed: () =>
-                                    setState(() => _selectedCustomer = null),
+                                onPressed: () => setState(() {
+                                  _selectedCustomer = null;
+                                  _includePrevBalance = false;
+                                }),
                               )
                             : const Icon(Icons.arrow_drop_down),
                       ),
@@ -1349,6 +1457,35 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
                       ),
                     ),
                   ),
+                  if (_selectedCustomer != null &&
+                      _selectedCustomer!.outstandingBalance > 0.001) ...[
+                    const SizedBox(height: 8),
+                    Container(
+                      decoration: BoxDecoration(
+                        color: Colors.amber.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: Colors.amber.shade700.withValues(alpha: 0.4),
+                        ),
+                      ),
+                      child: CheckboxListTile(
+                        dense: true,
+                        contentPadding:
+                            const EdgeInsets.symmetric(horizontal: 10),
+                        title: Text(
+                          s.includePrevCreditOnBill,
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        subtitle: Text(
+                          '${s.previousCreditBalance}: ${s.currency} ${_money.format(_selectedCustomer!.outstandingBalance)}  •  ${s.totalOutstandingWithBill}: ${s.currency} ${_money.format(_selectedCustomer!.outstandingBalance + balanceDue)}',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                        value: _includePrevBalance,
+                        onChanged: (v) =>
+                            setState(() => _includePrevBalance = v ?? false),
+                      ),
+                    ),
+                  ],
 
                   if (_paymentMode == PaymentMode.partial) ...[
                     const SizedBox(height: 12),

@@ -416,4 +416,21 @@ class AppStrings {
   String get bankSalesLabel => t('බැංකු විකුණුම් (Bank)', 'Bank Sales');
   String get bankSales => bankSalesLabel;
   String get bankPayment => t('බැංකු ගෙවීම (Bank)', 'Bank Payment');
+
+  // v1.1.6 Cheque Credit (2 Bills + Shop Copy Signature), Old Credit History & Optional Previous Balance on Bill
+  String get chequePayment => t('චෙක්පත් ගෙවීම (Cheque)', 'Cheque Payment');
+  String get chequePaymentHint => t(
+      'බිල්පත් 2ක් මුද්‍රණය වේ (පාරිභෝගික පිටපත + අත්සන සහිත ආයතන පිටපත)',
+      'Prints 2 bills (Customer Copy + Shop Copy with Signature Space)');
+  String get chequeNoLabel => t('චෙක්පත් අංකය (විකල්ප)', 'Cheque No / Bank (Optional)');
+  String get customerCopy => t('පාරිභෝගික පිටපත (CUSTOMER COPY)', 'CUSTOMER COPY');
+  String get shopCopy => t('ආයතන පිටපත (SHOP COPY)', 'SHOP COPY');
+  String get customerSignature => t('ගැනුම්කරුගේ අත්සන (Signature)', 'Customer Signature');
+  String get oldCreditHistory => t('පැරණි ණය ඉතිහාසය (Old Credit History)', 'Old Credit History');
+  String get addOldCredit => t('පැරණි ණය එක් කරන්න', 'Add Old Credit');
+  String get includePrevCreditOnBill => t(
+      'ගැනුම්කරුගේ පැරණි ණය ශේෂය බිලට එක් කරන්න (විකල්ප)',
+      'Include Customer Credit Balance on Bill (Optional)');
+  String get previousCreditBalance => t('පැරණි ණය ශේෂය', 'Previous Credit Balance');
+  String get totalOutstandingWithBill => t('මුළු ණය ශේෂය', 'Total Outstanding Balance');
 }

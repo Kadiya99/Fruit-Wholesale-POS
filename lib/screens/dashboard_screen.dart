@@ -759,7 +759,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             child: const Icon(Icons.receipt_long),
                           ),
                           title: Text(
-                            '${sale.invoiceNo} • $displayCustomer',
+                            '${sale.invoiceNo}${sale.isCheque ? ' [CHEQUE]' : ''} • $displayCustomer',
                             style: const TextStyle(fontWeight: FontWeight.bold),
                           ),
                           subtitle: Text(
@@ -825,8 +825,25 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             await ReceiptPreviewDialog.show(
                               context,
                               rendered: rendered,
-                              title: sale.invoiceNo,
+                              title: sale.isCheque
+                                  ? '${sale.invoiceNo} — ${s.customerCopy}'
+                                  : sale.invoiceNo,
                             );
+                            if (sale.isCheque && context.mounted) {
+                              final shopRendered =
+                                  await ReceiptRenderer.renderSaleReceipt(
+                                sale: sale,
+                                settings: settings,
+                                strings: s,
+                                isShopCopy: true,
+                              );
+                              if (!context.mounted) return;
+                              await ReceiptPreviewDialog.show(
+                                context,
+                                rendered: shopRendered,
+                                title: '${sale.invoiceNo} — ${s.shopCopy}',
+                              );
+                            }
                           },
                         ),
                       );
