@@ -4,6 +4,30 @@ All notable changes to **Fruit Wholesale POS (Android)** are documented in this 
 
 ---
 
+## [v1.2.1] — 2026-12-16 (Build `1.2.1+12`)
+
+### ✨ New Features & Improvements
+- **Admin-Authorized Clear Shop Sales History (Settings + POS License Notification)**:
+  - Added **Clear Shop Sales History** in Settings — sends an authorization request to **POS License** (`pos_clear_requests/{deviceId}`), triggers a high-priority Android notification & red alert badge in POS License, and only unlocks clearing once the Admin taps **Approve Clear**.
+  - Clears sales, stock batches, returns, settlements, payments, old credit entries & resets customer balances while keeping Vendors, Customers, Fruit Catalog, Settings & License intact (one-time approval token).
+- **2 Bill Share Methods (Share PNG & Share PDF)**:
+  - Completed Bill & Receipt Preview dialogs now include dedicated **Share PNG** and **Share PDF** buttons alongside Print.
+- **Live Bill Font Size Slider in Test Print Preview**:
+  - Added a live **Bill Font Size (80% – 140%)** slider inside **Settings → Test Print (Preview Test Before Print)** right next to Print Contrast — re-renders the preview live and applies across all printed bills.
+- **App Branding Enabled by Default**:
+  - Enabled `showBrandingFooter` (`Fruit Wholesale POS by Harshana / Contact +94750750651`) by default on fresh installs (Full Access users can still toggle it off in Settings).
+- **Separate Cash Credit & Cheque Credit History in Reports**:
+  - Daily Sales Report now splits **Credit Given** into dedicated **Cash Credit** and **Cheque Credit** rows & brief histories (showing Cheque No, open balance & print report option).
+- **POS Billing Tile-Based Vendor → Fruit Selector (Auto-Select)**:
+  - Upgraded stock batch selection to fast 2-step clickable **Vendor Tiles → Fruit Type Tiles**. When a selected vendor has only **one** available stock batch, it is **auto-selected automatically**.
+- **POS Billing Customer Picker Fix + Quick Add New Customer (Temporary or Permanent)**:
+  - Fixed the bug where tapping the Customer Bar immediately opened the keyboard and blocked selecting customers.
+  - Added **+ Add New Customer** directly inside the POS Billing customer picker with **Temporary (This Bill Only)** and **Permanent (Save to Customers)** modes.
+- **Remove Customer Option (Full Access Only)**:
+  - Added a Full Access **Remove Customer** button in the Customers screen (keeps historical bills and reports intact).
+
+---
+
 ## [v1.2.0] — 2026-12-16 (Build `1.2.0+11`)
 
 ### 🔐 Major Security Hardening

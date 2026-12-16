@@ -20,6 +20,8 @@ enum _DailyMetricKind {
   cashSales,
   bankSales,
   creditGiven,
+  cashCredit,
+  chequeCredit,
   creditCollected,
   returns,
   laborPayments,
@@ -251,11 +253,129 @@ class _ReportsScreenState extends State<ReportsScreen>
 
       case _DailyMetricKind.creditGiven:
         title = s.creditSales;
-        final creditList =
-            _dateSales.where((sale) => sale.balanceAmount > 0.001).toList();
-        for (final sale in creditList) {
+        final cashCreditList = _dateSales
+            .where((sale) => !sale.isCheque && sale.balanceAmount > 0.001)
+            .toList();
+        final chequeCreditList = _dateSales
+            .where((sale) => sale.isCheque && sale.balanceAmount > 0.001)
+            .toList();
+        final cashCreditTotal = cashCreditList.fold<double>(
+            0.0, (sum, sl) => sum + sl.balanceAmount);
+        final chequeCreditTotal = chequeCreditList.fold<double>(
+            0.0, (sum, sl) => sum + sl.balanceAmount);
+
+        items.add(Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Text(
+            '${s.t("මුදල් ණය (Cash Credit)", "Cash Credit")} (${cashCreditList.length}) — ${s.currency} ${_money.format(cashCreditTotal)}',
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              color: Colors.orange.shade800,
+            ),
+          ),
+        ));
+        printLines.add(
+          '--- ${s.t("මුදල් ණය", "Cash Credit")} (${cashCreditList.length}): ${s.currency} ${_money.format(cashCreditTotal)} ---',
+        );
+        if (cashCreditList.isEmpty) {
+          items.add(Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Text(s.noData, style: Theme.of(context).textTheme.bodySmall),
+          ));
+        } else {
+          for (final sale in cashCreditList) {
+            printLines.add(
+              '${sale.invoiceNo} ${sale.customerName}: ${s.currency} ${_money.format(sale.balanceAmount)}',
+            );
+            items.add(Card(
+              margin: const EdgeInsets.only(bottom: 8),
+              child: ListTile(
+                leading: const CircleAvatar(child: Icon(Icons.credit_score)),
+                title: Text(
+                  '${sale.invoiceNo} • ${sale.customerName}',
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+                subtitle: Text(
+                  '${_timeFmt.format(sale.createdAt)} • ${s.t("මුදල් ණය", "Cash Credit")} • ${s.t("ඉතිරි", "Open")}: ${s.currency} ${_money.format(sale.remainingBalance)}',
+                ),
+                trailing: Text(
+                  '${s.currency} ${_money.format(sale.balanceAmount)}',
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    color: Colors.orange.shade800,
+                  ),
+                ),
+              ),
+            ));
+          }
+        }
+
+        items.add(Padding(
+          padding: const EdgeInsets.only(top: 8, bottom: 6),
+          child: Text(
+            '${s.t("චෙක්පත් ණය (Cheque Credit)", "Cheque Credit")} (${chequeCreditList.length}) — ${s.currency} ${_money.format(chequeCreditTotal)}',
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              color: Colors.deepPurple.shade700,
+            ),
+          ),
+        ));
+        printLines.add(
+          '--- ${s.t("චෙක්පත් ණය", "Cheque Credit")} (${chequeCreditList.length}): ${s.currency} ${_money.format(chequeCreditTotal)} ---',
+        );
+        if (chequeCreditList.isEmpty) {
+          items.add(Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Text(s.noData, style: Theme.of(context).textTheme.bodySmall),
+          ));
+        } else {
+          for (final sale in chequeCreditList) {
+            final chqTag =
+                sale.chequeNo.isNotEmpty ? ' [${sale.chequeNo}]' : ' [CHEQUE]';
+            printLines.add(
+              '${sale.invoiceNo} ${sale.customerName}$chqTag: ${s.currency} ${_money.format(sale.balanceAmount)}',
+            );
+            items.add(Card(
+              margin: const EdgeInsets.only(bottom: 8),
+              child: ListTile(
+                leading: CircleAvatar(
+                  backgroundColor: Colors.deepPurple.withValues(alpha: 0.14),
+                  child: Icon(Icons.fact_check_outlined,
+                      color: Colors.deepPurple.shade700),
+                ),
+                title: Text(
+                  '${sale.invoiceNo} • ${sale.customerName}',
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+                subtitle: Text(
+                  '${_timeFmt.format(sale.createdAt)} • ${s.t("චෙක්පත්", "Cheque")}${sale.chequeNo.isNotEmpty ? ' (${sale.chequeNo})' : ''} • ${s.t("ඉතිරි", "Open")}: ${s.currency} ${_money.format(sale.remainingBalance)}',
+                ),
+                trailing: Text(
+                  '${s.currency} ${_money.format(sale.balanceAmount)}',
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    color: Colors.deepPurple.shade700,
+                  ),
+                ),
+              ),
+            ));
+          }
+        }
+        printLines.add(
+          '${s.total}: ${s.currency} ${_money.format(d.creditGiven)}',
+        );
+        break;
+
+      case _DailyMetricKind.cashCredit:
+        title = s.t('මුදල් ණය ඉතිහාසය (Cash Credit)', 'Cash Credit History');
+        final cashCreditOnly = _dateSales
+            .where((sale) => !sale.isCheque && sale.balanceAmount > 0.001)
+            .toList();
+        double cashCreditSum = 0.0;
+        for (final sale in cashCreditOnly) {
+          cashCreditSum += sale.balanceAmount;
           printLines.add(
-            '${sale.invoiceNo} ${sale.customerName}: ${s.currency} ${_money.format(sale.balanceAmount)}',
+            '${sale.invoiceNo} ${_timeFmt.format(sale.createdAt)} ${sale.customerName}: ${s.currency} ${_money.format(sale.balanceAmount)}',
           );
           items.add(Card(
             margin: const EdgeInsets.only(bottom: 8),
@@ -279,7 +399,50 @@ class _ReportsScreenState extends State<ReportsScreen>
           ));
         }
         printLines.add(
-          '${s.total}: ${s.currency} ${_money.format(d.creditGiven)}',
+          '${s.total}: ${s.currency} ${_money.format(cashCreditSum)}',
+        );
+        break;
+
+      case _DailyMetricKind.chequeCredit:
+        title = s.t('චෙක්පත් ණය ඉතිහාසය (Cheque Credit)', 'Cheque Credit History');
+        final chequeCreditOnly = _dateSales
+            .where((sale) => sale.isCheque && sale.balanceAmount > 0.001)
+            .toList();
+        double chequeCreditSum = 0.0;
+        for (final sale in chequeCreditOnly) {
+          chequeCreditSum += sale.balanceAmount;
+          final chqInfo =
+              sale.chequeNo.isNotEmpty ? ' (${sale.chequeNo})' : '';
+          printLines.add(
+            '${sale.invoiceNo} ${_timeFmt.format(sale.createdAt)} ${sale.customerName}$chqInfo: ${s.currency} ${_money.format(sale.balanceAmount)}',
+          );
+          items.add(Card(
+            margin: const EdgeInsets.only(bottom: 8),
+            child: ListTile(
+              leading: CircleAvatar(
+                backgroundColor: Colors.deepPurple.withValues(alpha: 0.14),
+                child: Icon(Icons.fact_check_outlined,
+                    color: Colors.deepPurple.shade700),
+              ),
+              title: Text(
+                '${sale.invoiceNo} • ${sale.customerName}',
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+              subtitle: Text(
+                '${_timeFmt.format(sale.createdAt)} • ${s.t("චෙක්පත්", "Cheque")}$chqInfo • ${s.t("ඉතිරි", "Open")}: ${s.currency} ${_money.format(sale.remainingBalance)}',
+              ),
+              trailing: Text(
+                '${s.currency} ${_money.format(sale.balanceAmount)}',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: Colors.deepPurple.shade700,
+                ),
+              ),
+            ),
+          ));
+        }
+        printLines.add(
+          '${s.total}: ${s.currency} ${_money.format(chequeCreditSum)}',
         );
         break;
 
@@ -811,6 +974,22 @@ class _ReportsScreenState extends State<ReportsScreen>
             icon: Icons.credit_score,
             color: Colors.orange,
             onTap: () => _openDailyMetricHistory(_DailyMetricKind.creditGiven),
+          ),
+          _MetricTile(
+            title: '↳ ${s.t("මුදල් ණය (Cash Credit)", "Cash Credit")}',
+            value:
+                '${s.currency} ${_money.format(_dateSales.where((sl) => !sl.isCheque && sl.balanceAmount > 0.001).fold<double>(0.0, (sum, sl) => sum + sl.balanceAmount))}',
+            icon: Icons.payments_outlined,
+            color: Colors.deepOrange,
+            onTap: () => _openDailyMetricHistory(_DailyMetricKind.cashCredit),
+          ),
+          _MetricTile(
+            title: '↳ ${s.t("චෙක්පත් ණය (Cheque Credit)", "Cheque Credit")}',
+            value:
+                '${s.currency} ${_money.format(_dateSales.where((sl) => sl.isCheque && sl.balanceAmount > 0.001).fold<double>(0.0, (sum, sl) => sum + sl.balanceAmount))}',
+            icon: Icons.fact_check_outlined,
+            color: Colors.deepPurple,
+            onTap: () => _openDailyMetricHistory(_DailyMetricKind.chequeCredit),
           ),
           _MetricTile(
             title: s.creditCollected,

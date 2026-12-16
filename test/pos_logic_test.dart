@@ -656,4 +656,16 @@ void main() {
       'FruitWholesalePOS-1.1.7.apk',
     );
   });
+
+  test('v1.2.1 default app branding enabled, bill font scale round-trip & version check', () {
+    const defaults = ShopSettings();
+    expect(defaults.showBrandingFooter, isTrue);
+    expect(defaults.billFontScalePercent, 100);
+
+    final scaled = defaults.copyWith(billFontScalePercent: 125);
+    final restored = ShopSettings.fromBackupMap(scaled.toBackupMap());
+    expect(restored.billFontScalePercent, 125);
+    expect(restored.showBrandingFooter, isTrue);
+    expect(AppUpdateService.compareVersions('1.2.1', '1.2.0'), greaterThan(0));
+  });
 }

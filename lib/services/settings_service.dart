@@ -35,6 +35,7 @@ class SettingsService {
   static const _kUsbProductId = 'usb_product_id';
   static const _kPaperWidth = 'paper_width_mm';
   static const _kPrintContrast = 'print_contrast';
+  static const _kBillFontScalePercent = 'bill_font_scale_percent';
   static const _kLanguage = 'app_language';
   static const _kAppLockEnabled = 'app_lock_enabled';
   static const _kAppLockPin = 'app_lock_pin';
@@ -121,6 +122,8 @@ class SettingsService {
       usbProductId: prefs.getInt(_kUsbProductId) ?? 0,
       paperWidth: PaperWidth.fromMm(prefs.getInt(_kPaperWidth) ?? 80),
       printContrast: (prefs.getInt(_kPrintContrast) ?? 55).clamp(0, 100),
+      billFontScalePercent:
+          (prefs.getInt(_kBillFontScalePercent) ?? 100).clamp(80, 140),
       language: (prefs.getString(_kLanguage) ?? 'si') == 'en'
           ? AppLanguage.en
           : AppLanguage.si,
@@ -142,7 +145,7 @@ class SettingsService {
       quickActions: prefs.getStringList(_kQuickActions) ??
           ShopSettings.defaultQuickActions,
       userAgreementAccepted: prefs.getBool(_kUserAgreementAccepted) ?? false,
-      showBrandingFooter: prefs.getBool(_kShowBrandingFooter) ?? false,
+      showBrandingFooter: prefs.getBool(_kShowBrandingFooter) ?? true,
       bankName: prefs.getString(_kBankName) ?? '',
       bankAccountName: prefs.getString(_kBankAccountName) ?? '',
       bankAccountNumber: prefs.getString(_kBankAccountNumber) ?? '',
@@ -193,6 +196,10 @@ class SettingsService {
     await prefs.setInt(_kUsbProductId, settings.usbProductId);
     await prefs.setInt(_kPaperWidth, settings.paperWidth.mm);
     await prefs.setInt(_kPrintContrast, settings.printContrast);
+    await prefs.setInt(
+      _kBillFontScalePercent,
+      settings.billFontScalePercent.clamp(80, 140),
+    );
     await prefs.setString(
       _kLanguage,
       settings.language == AppLanguage.en ? 'en' : 'si',

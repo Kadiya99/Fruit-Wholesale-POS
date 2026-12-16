@@ -112,7 +112,7 @@ class AppState extends ChangeNotifier {
     final fbReady = await FirebaseSyncService.ensureInitialized();
     AppLogService.instance.info(
       'System',
-      'App started (v1.2.0)',
+      'App started (v1.2.1)',
       details:
           'DeviceID: $_deviceId | Plan: ${isFullAccess ? 'Full Access' : 'Free Tier'} | Firebase: ${fbReady ? (firebaseProjectId ?? 'Connected') : 'Not configured'}${_appSignatureSha1.isNotEmpty ? ' | SHA-1: $_appSignatureSha1' : ''}',
     );
@@ -865,6 +865,25 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Clears all shop sales/stock/payment history after POS License admin approval.
+  Future<void> clearShopSalesHistory(ClearHistoryRequestRecord approvedReq) async {
+    if (!approvedReq.isApproved) {
+      throw StateError('Admin approval from POS License app is required first.');
+    }
+    await _db.clearShopSalesHistory();
+    await FirebaseLicenseService.markClearHistoryCompleted(
+      deviceId: _deviceId,
+      current: approvedReq,
+    );
+    await refreshAll();
+    AppLogService.instance.warn(
+      'ClearHistory',
+      'Shop sales history cleared (Admin Approved)',
+      details: 'DeviceID: $_deviceId',
+    );
+    _triggerBackgroundFirebaseSync(includeCrossDevice: true);
+  }
+
   Future<void> updateSettings(ShopSettings updated) async {
     final prev = _settings;
     ShopSettings effective = updated;
@@ -1075,25 +1094,39 @@ class AppState extends ChangeNotifier {
 
   // -------------------- CUSTOMER & CREDIT ACTIONS --------------------
 
-  Future<void> addCustomer({
+  Future<Customer> addCustomer({
     required String name,
     required String phone,
     required String shopName,
     required double creditLimit,
   }) async {
-    await _db.insertCustomer(Customer(
+    final created = Customer(
       name: name.trim(),
       phone: phone.trim(),
       shopName: shopName.trim(),
       creditLimit: creditLimit,
       createdAt: DateTime.now(),
-    ));
+    );
+    final id = await _db.insertCustomer(created);
     await refreshAll();
     _triggerBackgroundFirebaseSync();
+    return _customers.firstWhere(
+      (c) => c.id == id,
+      orElse: () => created.copyWith(id: id),
+    );
   }
 
   Future<void> updateCustomer(Customer customer) async {
     await _db.updateCustomer(customer);
+    await refreshAll();
+    _triggerBackgroundFirebaseSync();
+  }
+
+  Future<void> deleteCustomer(int customerId) async {
+    if (!isFullAccess) {
+      throw StateError('Removing customers requires Full Access.');
+    }
+    await _db.deleteCustomer(customerId);
     await refreshAll();
     _triggerBackgroundFirebaseSync();
   }

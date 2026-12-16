@@ -26,7 +26,7 @@ class CloudLicenseRecord {
     required this.deviceId,
     required this.phone,
     this.platform = 'android',
-    this.appVersion = '1.2.0',
+    this.appVersion = '1.2.1',
     this.licenseKey = '',
     this.status = 'pending',
     this.planDays = 0,
@@ -149,7 +149,7 @@ class FirebaseLicenseService {
     int planDays = 0,
     String planLabel = '',
     bool trialUsed = false,
-    String appVersion = '1.2.0',
+    String appVersion = '1.2.1',
     String platform = 'android',
   }) async {
     final normId = LicenseService.normalizeDeviceId(deviceId);
@@ -310,4 +310,146 @@ class FirebaseLicenseService {
       updatedAt: _readStr(fields, 'updated_at'),
     );
   }
+
+  // -------------------- CLEAR SHOP HISTORY AUTHORIZATION (pos_clear_requests/{deviceId}) --------------------
+
+  static Uri _clearReqUri(String projectId, String deviceId) {
+    final norm = LicenseService.normalizeDeviceId(deviceId);
+    return Uri.parse(
+      'https://firestore.googleapis.com/v1/projects/$projectId/databases/(default)/documents/pos_clear_requests/${Uri.encodeComponent(norm)}',
+    );
+  }
+
+  static Future<ClearHistoryRequestRecord?> fetchClearHistoryRequest({
+    required String deviceId,
+  }) async {
+    final normId = LicenseService.normalizeDeviceId(deviceId);
+    if (normId.isEmpty) return null;
+    try {
+      final projectId = await _resolveProjectId();
+      final res = await http.get(_clearReqUri(projectId, normId)).timeout(_timeout);
+      if (res.statusCode == 404 || res.statusCode >= 400) return null;
+      final decoded = jsonDecode(res.body);
+      if (decoded is! Map<String, dynamic>) return null;
+      final fields = decoded['fields'];
+      if (fields is! Map<String, dynamic>) return null;
+      return ClearHistoryRequestRecord(
+        deviceId: _readStr(fields, 'device_id').isNotEmpty
+            ? _readStr(fields, 'device_id')
+            : normId,
+        phone: _readStr(fields, 'phone'),
+        shopName: _readStr(fields, 'shop_name'),
+        platform: _readStr(fields, 'platform'),
+        reason: _readStr(fields, 'reason'),
+        status: _readStr(fields, 'status').isNotEmpty
+            ? _readStr(fields, 'status')
+            : 'pending',
+        requestedAt: _readStr(fields, 'requested_at'),
+        resolvedAt: _readStr(fields, 'resolved_at'),
+        updatedAt: _readStr(fields, 'updated_at'),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> submitClearHistoryRequest({
+    required String deviceId,
+    required String phone,
+    required String shopName,
+    String reason = '',
+    String platform = 'android',
+  }) async {
+    final normId = LicenseService.normalizeDeviceId(deviceId);
+    if (normId.isEmpty) throw StateError('Device ID is unavailable.');
+    final projectId = await _resolveProjectId();
+    final nowIso = DateTime.now().toIso8601String();
+    final fields = <String, dynamic>{
+      'device_id': _strVal(normId),
+      'phone': _strVal(phone.trim()),
+      'shop_name': _strVal(shopName.trim()),
+      'platform': _strVal(platform),
+      'reason': _strVal(reason.trim()),
+      'status': _strVal('pending'),
+      'requested_at': _strVal(nowIso),
+      'resolved_at': _strVal(''),
+      'updated_at': _strVal(nowIso),
+    };
+    final res = await http
+        .patch(
+          _clearReqUri(projectId, normId),
+          headers: const {'Content-Type': 'application/json; charset=UTF-8'},
+          body: jsonEncode({'fields': fields}),
+        )
+        .timeout(_timeout);
+    if (res.statusCode >= 400) {
+      throw StateError(
+        'Could not send clear request to License Admin (HTTP ${res.statusCode}). Make sure pos_clear_requests rules are published.',
+      );
+    }
+    AppLogService.instance.info(
+      'ClearHistory',
+      'Submitted Clear Shop History approval request to POS License',
+      details: 'DeviceID: $normId | Shop: $shopName',
+    );
+  }
+
+  static Future<void> markClearHistoryCompleted({
+    required String deviceId,
+    required ClearHistoryRequestRecord current,
+  }) async {
+    final normId = LicenseService.normalizeDeviceId(deviceId);
+    if (normId.isEmpty) return;
+    try {
+      final projectId = await _resolveProjectId();
+      final nowIso = DateTime.now().toIso8601String();
+      final fields = <String, dynamic>{
+        'device_id': _strVal(normId),
+        'phone': _strVal(current.phone),
+        'shop_name': _strVal(current.shopName),
+        'platform': _strVal(current.platform.isNotEmpty ? current.platform : 'android'),
+        'reason': _strVal(current.reason),
+        'status': _strVal('completed'),
+        'requested_at': _strVal(current.requestedAt),
+        'resolved_at': _strVal(current.resolvedAt),
+        'updated_at': _strVal(nowIso),
+      };
+      await http
+          .patch(
+            _clearReqUri(projectId, normId),
+            headers: const {'Content-Type': 'application/json; charset=UTF-8'},
+            body: jsonEncode({'fields': fields}),
+          )
+          .timeout(_timeout);
+    } catch (_) {}
+  }
+}
+
+class ClearHistoryRequestRecord {
+  final String deviceId;
+  final String phone;
+  final String shopName;
+  final String platform;
+  final String reason;
+  final String status; // pending | approved | rejected | completed
+  final String requestedAt;
+  final String resolvedAt;
+  final String updatedAt;
+
+  const ClearHistoryRequestRecord({
+    required this.deviceId,
+    required this.phone,
+    required this.shopName,
+    this.platform = 'android',
+    this.reason = '',
+    this.status = 'pending',
+    this.requestedAt = '',
+    this.resolvedAt = '',
+    this.updatedAt = '',
+  });
+
+  bool get isPending => status == 'pending';
+  bool get isApproved => status == 'approved';
+  bool get isRejected => status == 'rejected';
+  bool get isCompleted => status == 'completed';
 }

@@ -153,20 +153,37 @@ class _ReceiptPreviewDialogState extends State<ReceiptPreviewDialog> {
               ),
             Padding(
               padding: const EdgeInsets.all(12),
-              child: Row(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () => PdfReportService.shareImageReceiptAsPdf(
-                        receiptPngBytes: widget.rendered.previewPngBytes,
-                        title: widget.title.replaceAll('#', ''),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () => PdfReportService.shareImageReceiptAsPng(
+                            receiptPngBytes: widget.rendered.previewPngBytes,
+                            title: widget.title.replaceAll('#', ''),
+                          ),
+                          icon: const Icon(Icons.image_outlined, size: 18),
+                          label: Text(s.t('PNG බෙදාගන්න', 'Share PNG')),
+                        ),
                       ),
-                      icon: const Icon(Icons.picture_as_pdf),
-                      label: Text(s.sharePdf),
-                    ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () => PdfReportService.shareImageReceiptAsPdf(
+                            receiptPngBytes: widget.rendered.previewPngBytes,
+                            title: widget.title.replaceAll('#', ''),
+                          ),
+                          icon: const Icon(Icons.picture_as_pdf, size: 18),
+                          label: Text(s.t('PDF බෙදාගන්න', 'Share PDF')),
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
                     child: FilledButton.icon(
                       onPressed: _printing ? null : _handlePrint,
                       icon: _printing

@@ -2,9 +2,12 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:intl/intl.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../l10n/app_strings.dart';
 import '../models/fruit_catalog_item.dart';
@@ -36,6 +39,25 @@ class PdfReportService {
     await Printing.sharePdf(
       bytes: await doc.save(),
       filename: '$title.pdf',
+    );
+  }
+
+  static Future<void> shareImageReceiptAsPng({
+    required Uint8List receiptPngBytes,
+    required String title,
+  }) async {
+    final safeName =
+        title.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_').replaceAll('..', '_');
+    final tempDir = await getTemporaryDirectory();
+    final filePath = p.join(
+      tempDir.path,
+      '${safeName.isEmpty ? 'receipt' : safeName}.png',
+    );
+    final file = File(filePath);
+    await file.writeAsBytes(receiptPngBytes, flush: true);
+    await Share.shareXFiles(
+      [XFile(file.path, mimeType: 'image/png')],
+      subject: title,
     );
   }
 

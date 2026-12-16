@@ -59,6 +59,7 @@ class ShopSettings {
   final int usbProductId;
   final PaperWidth paperWidth;
   final int printContrast; // 0 .. 100 (55 = normal)
+  final int billFontScalePercent; // 80 .. 140 (100 = normal)
   final AppLanguage language;
   final bool appLockEnabled;
   final String appLockPin;
@@ -131,6 +132,7 @@ class ShopSettings {
     this.usbProductId = 0,
     this.paperWidth = PaperWidth.mm80,
     this.printContrast = 55,
+    this.billFontScalePercent = 100,
     this.language = AppLanguage.si,
     this.appLockEnabled = false,
     this.appLockPin = '',
@@ -146,7 +148,7 @@ class ShopSettings {
     this.lastCrossDeviceSyncAt = '',
     this.quickActions = defaultQuickActions,
     this.userAgreementAccepted = false,
-    this.showBrandingFooter = false,
+    this.showBrandingFooter = true,
     this.bankName = '',
     this.bankAccountName = '',
     this.bankAccountNumber = '',
@@ -216,6 +218,7 @@ class ShopSettings {
     int? usbProductId,
     PaperWidth? paperWidth,
     int? printContrast,
+    int? billFontScalePercent,
     AppLanguage? language,
     bool? appLockEnabled,
     String? appLockPin,
@@ -278,6 +281,7 @@ class ShopSettings {
       usbProductId: usbProductId ?? this.usbProductId,
       paperWidth: paperWidth ?? this.paperWidth,
       printContrast: printContrast ?? this.printContrast,
+      billFontScalePercent: billFontScalePercent ?? this.billFontScalePercent,
       language: language ?? this.language,
       appLockEnabled: appLockEnabled ?? this.appLockEnabled,
       appLockPin: appLockPin ?? this.appLockPin,
@@ -342,6 +346,7 @@ class ShopSettings {
       'usb_product_id': usbProductId,
       'paper_width_mm': paperWidth.mm,
       'print_contrast': printContrast,
+      'bill_font_scale_percent': billFontScalePercent,
       'language': language == AppLanguage.en ? 'en' : 'si',
       'lock_on_background': lockOnBackground,
       'dark_mode': darkMode,
@@ -412,6 +417,9 @@ class ShopSettings {
           PaperWidth.fromMm((map['paper_width_mm'] as num?)?.toInt() ?? 80),
       printContrast:
           ((map['print_contrast'] as num?)?.toInt() ?? 55).clamp(0, 100),
+      billFontScalePercent:
+          ((map['bill_font_scale_percent'] as num?)?.toInt() ?? 100)
+              .clamp(80, 140),
       language: (map['language'] as String?) == 'en'
           ? AppLanguage.en
           : AppLanguage.si,
@@ -436,7 +444,7 @@ class ShopSettings {
           : defaultQuickActions,
       userAgreementAccepted:
           (map['user_agreement_accepted'] as bool?) ?? false,
-      showBrandingFooter: (map['show_branding_footer'] as bool?) ?? false,
+      showBrandingFooter: (map['show_branding_footer'] as bool?) ?? true,
       bankName: (map['bank_name'] as String?) ?? '',
       bankAccountName: (map['bank_account_name'] as String?) ?? '',
       bankAccountNumber: (map['bank_account_number'] as String?) ?? '',

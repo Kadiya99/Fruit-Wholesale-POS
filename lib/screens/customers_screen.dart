@@ -6,6 +6,7 @@ import '../models/customer.dart';
 import '../providers/app_state.dart';
 import '../services/database_service.dart';
 import '../services/receipt_renderer.dart';
+import '../widgets/license_gate.dart';
 import '../widgets/receipt_preview_dialog.dart';
 
 class CustomersScreen extends StatefulWidget {
@@ -19,6 +20,60 @@ class _CustomersScreenState extends State<CustomersScreen> {
   static final _money = NumberFormat('#,##0.00');
   static final _dateFmt = DateFormat('yyyy-MM-dd HH:mm');
   String _search = '';
+
+  Future<void> _confirmDeleteCustomer(Customer customer) async {
+    final state = context.read<AppState>();
+    final s = state.strings;
+    if (!state.isFullAccess) {
+      await showFullAccessRequiredDialog(
+        context,
+        featureName: s.t('ගැනුම්කරු ඉවත් කිරීම', 'Remove Customer'),
+      );
+      return;
+    }
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Row(
+          children: [
+            Icon(Icons.person_remove_outlined, color: Colors.red.shade700),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(s.t('ගැනුම්කරු ඉවත් කරන්නද?', 'Remove Customer?')),
+            ),
+          ],
+        ),
+        content: Text(
+          '${customer.displayLabel}${customer.phone.isNotEmpty ? ' (${customer.phone})' : ''}\n\n'
+          '${customer.outstandingBalance > 0.01 ? s.t('අවවාදයයි: මෙම ගැනුම්කරුට ${s.currency} ${_money.format(customer.outstandingBalance)} ණය ශේෂයක් ඇත.\n\n', 'Warning: This customer still has an outstanding balance of ${s.currency} ${_money.format(customer.outstandingBalance)}.\n\n') : ''}'
+          '${s.t('ගැනුම්කරු ලැයිස්තුවෙන් ඉවත් වනු ඇත (පෙර බිල්පත් වාර්තා සුරැකී පවතී).', 'This removes the customer from your Customers list (past bills & sales reports remain intact).')}',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(s.cancel),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red.shade700),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(s.t('ඉවත් කරන්න', 'Remove')),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    await state.deleteCustomer(customer.id!);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          s.t('ගැනුම්කරු ඉවත් කරන ලදී.', 'Customer removed.'),
+        ),
+        backgroundColor: Colors.orange.shade800,
+      ),
+    );
+  }
 
   Future<void> _showCustomerDialog({Customer? existing}) async {
     final state = context.read<AppState>();
@@ -745,6 +800,21 @@ class _CustomersScreenState extends State<CustomersScreen> {
                                 icon: const Icon(Icons.edit_outlined),
                                 onPressed: () =>
                                     _showCustomerDialog(existing: c),
+                              ),
+                              IconButton(
+                                icon: Icon(
+                                  state.isFullAccess
+                                      ? Icons.delete_outline
+                                      : Icons.lock_outline,
+                                  color: state.isFullAccess
+                                      ? Colors.red.shade700
+                                      : Colors.grey,
+                                ),
+                                tooltip: s.t(
+                                  'ගැනුම්කරු ඉවත් කරන්න (Full Access)',
+                                  'Remove Customer (Full Access)',
+                                ),
+                                onPressed: () => _confirmDeleteCustomer(c),
                               ),
                             ],
                           ),

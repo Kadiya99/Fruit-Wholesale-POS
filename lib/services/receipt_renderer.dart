@@ -416,6 +416,7 @@ class ReceiptRenderer {
       headerImagePath: settings.thermalHeaderPath,
       logoScalePercent: settings.thermalLogoScale,
       printContrast: settings.printContrast,
+      billFontScalePercent: settings.billFontScalePercent,
       elements: lines,
     );
   }
@@ -506,6 +507,7 @@ class ReceiptRenderer {
       headerImagePath: settings.thermalHeaderPath,
       logoScalePercent: settings.thermalLogoScale,
       printContrast: settings.printContrast,
+      billFontScalePercent: settings.billFontScalePercent,
       elements: lines,
     );
   }
@@ -557,6 +559,7 @@ class ReceiptRenderer {
       headerImagePath: settings.thermalHeaderPath,
       logoScalePercent: settings.thermalLogoScale,
       printContrast: settings.printContrast,
+      billFontScalePercent: settings.billFontScalePercent,
       elements: lines,
     );
   }
@@ -640,6 +643,7 @@ class ReceiptRenderer {
       headerImagePath: settings.thermalHeaderPath,
       logoScalePercent: settings.thermalLogoScale,
       printContrast: settings.printContrast,
+      billFontScalePercent: settings.billFontScalePercent,
       elements: lines,
     );
   }
@@ -701,6 +705,7 @@ class ReceiptRenderer {
       headerImagePath: settings.thermalHeaderPath,
       logoScalePercent: settings.thermalLogoScale,
       printContrast: settings.printContrast,
+      billFontScalePercent: settings.billFontScalePercent,
       elements: lines,
     );
   }
@@ -835,6 +840,7 @@ class ReceiptRenderer {
       headerImagePath: settings.thermalHeaderPath,
       logoScalePercent: settings.thermalLogoScale,
       printContrast: settings.printContrast,
+      billFontScalePercent: settings.billFontScalePercent,
       elements: lines,
     );
   }
@@ -887,6 +893,7 @@ class ReceiptRenderer {
       headerImagePath: settings.thermalHeaderPath,
       logoScalePercent: settings.thermalLogoScale,
       printContrast: settings.printContrast,
+      billFontScalePercent: settings.billFontScalePercent,
       simulateThermalMonochrome: simulateThermalMonochrome,
       elements: lines,
     );
@@ -964,6 +971,7 @@ class ReceiptRenderer {
       headerImagePath: settings.thermalHeaderPath,
       logoScalePercent: settings.thermalLogoScale,
       printContrast: settings.printContrast,
+      billFontScalePercent: settings.billFontScalePercent,
       elements: lines,
     );
   }
@@ -991,11 +999,13 @@ class ReceiptRenderer {
     required String? headerImagePath,
     required int logoScalePercent,
     int printContrast = 55,
+    int billFontScalePercent = 100,
     bool simulateThermalMonochrome = false,
     required List<_ReceiptElement> elements,
   }) async {
     final isWide = width > 400;
-    final baseFontSize = isWide ? 20.0 : 15.5;
+    final fontScale = billFontScalePercent.clamp(80, 140) / 100.0;
+    final baseFontSize = (isWide ? 20.0 : 15.5) * fontScale;
     final horizontalPad = isWide ? 12.0 : 8.0;
     final contentWidth = width - horizontalPad * 2;
 
@@ -1039,7 +1049,7 @@ class ReceiptRenderer {
       } else if (el is _TextLine) {
         final tp = _makeTextPainter(
           el.text,
-          fontSize: el.fontSize ?? baseFontSize,
+          fontSize: el.fontSize != null ? (el.fontSize! * fontScale) : baseFontSize,
           bold: el.bold,
           italic: el.italic,
           underline: el.underline,
@@ -1049,7 +1059,7 @@ class ReceiptRenderer {
         painters.add(_MeasuredSingle(y: yCursor, painter: tp));
         yCursor += tp.height + 6.0;
       } else if (el is _KeyValueLine) {
-        final size = el.large ? baseFontSize + 4 : baseFontSize;
+        final size = el.large ? baseFontSize + (4 * fontScale) : baseFontSize;
         final leftTp = _makeTextPainter(
           el.left,
           fontSize: size,
@@ -1069,7 +1079,7 @@ class ReceiptRenderer {
         painters.add(_MeasuredPair(y: yCursor, left: leftTp, right: rightTp));
         yCursor += rowH + 6.0;
       } else if (el is _ItemRowLine) {
-        final size = isWide ? 18.0 : 14.0;
+        final size = (isWide ? 18.0 : 14.0) * fontScale;
         final c1 = _makeTextPainter(
           el.col1,
           fontSize: size,

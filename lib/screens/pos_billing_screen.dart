@@ -25,8 +25,10 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
   static final _money = NumberFormat('#,##0.00');
   static final _dateTimeFmt = DateFormat('yyyy-MM-dd HH:mm');
 
+  String? _selectedVendorSource;
   FruitBatch? _selectedBatch;
   Customer? _selectedCustomer;
+  String? _tempCustomerName; // Temporary customer for this bill only (not saved to DB)
   PaymentMode _paymentMode = PaymentMode.cash;
   bool _isCheque = false;
   bool _includePrevBalance = false;
@@ -101,11 +103,192 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
         .fold<int>(0, (s, i) => s + i.crates);
   }
 
+  /// Quick dialog inside POS Billing to add either a Temporary Customer (this bill only)
+  /// or a Permanent Customer (saved to Customers database).
+  Future<({Customer? permanent, String? temporaryName})?>
+      _showQuickAddCustomerDialog() async {
+    final state = context.read<AppState>();
+    final s = state.strings;
+    bool isPermanent = false;
+    final nameCtrl = TextEditingController();
+    final shopCtrl = TextEditingController();
+    final phoneCtrl = TextEditingController();
+    final limitCtrl = TextEditingController(text: '0');
+    String? err;
+
+    final result = await showDialog<({Customer? permanent, String? temporaryName})>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: Row(
+            children: [
+              const Icon(Icons.person_add_alt_1),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(s.t('නව ගැනුම්කරුවෙක් එක් කරන්න', 'Add New Customer')),
+              ),
+            ],
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SegmentedButton<bool>(
+                  segments: [
+                    ButtonSegment(
+                      value: false,
+                      icon: const Icon(Icons.bolt_outlined, size: 16),
+                      label: Text(
+                        s.t('තාවකාලික (මෙම බිලට)', 'Temporary'),
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ),
+                    ButtonSegment(
+                      value: true,
+                      icon: const Icon(Icons.save_outlined, size: 16),
+                      label: Text(
+                        s.t('ස්ථිර (සුරකින්න)', 'Permanent'),
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ),
+                  ],
+                  selected: {isPermanent},
+                  onSelectionChanged: (sel) {
+                    setDlg(() {
+                      isPermanent = sel.first;
+                      err = null;
+                    });
+                  },
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  isPermanent
+                      ? s.t(
+                          'ගැනුම්කරු ස්ථිරවම දත්ත ගබඩාවට සුරැකෙන අතර ණය ගනුදෙනු සඳහා භාවිතා කළ හැක.',
+                          'Saves permanently to Customers list (supports Credit & Partial bills).',
+                        )
+                      : s.t(
+                          'මෙම බිලට පමණක් නම මුද්‍රණය වේ. ගැනුම්කරු ලැයිස්තුවට සුරැකෙන්නේ නැත.',
+                          'Used ONLY for this bill. Will not be saved to your Customers list.',
+                        ),
+                  style: Theme.of(ctx).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: nameCtrl,
+                  decoration: InputDecoration(
+                    labelText: s.name,
+                    border: const OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: phoneCtrl,
+                  keyboardType: TextInputType.phone,
+                  decoration: InputDecoration(
+                    labelText: '${s.phone} (${s.t("විකල්ප", "Optional")})',
+                    border: const OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+                if (isPermanent) ...[
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: shopCtrl,
+                    decoration: InputDecoration(
+                      labelText: s.shopName,
+                      border: const OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: limitCtrl,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    decoration: InputDecoration(
+                      labelText: s.creditLimit,
+                      prefixText: '${s.currency} ',
+                      border: const OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                ],
+                if (err != null) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    err!,
+                    style: TextStyle(
+                      color: Colors.red.shade700,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: Text(s.cancel),
+            ),
+            FilledButton(
+              onPressed: () async {
+                final nm = nameCtrl.text.trim();
+                if (nm.isEmpty) {
+                  setDlg(() => err = s.t(
+                      'කරුණාකර ගැනුම්කරුගේ නම ඇතුළත් කරන්න',
+                      'Please enter customer name.'));
+                  return;
+                }
+                if (isPermanent) {
+                  final lim = double.tryParse(limitCtrl.text.trim()) ?? 0.0;
+                  final created = await state.addCustomer(
+                    name: nm,
+                    phone: phoneCtrl.text.trim(),
+                    shopName: shopCtrl.text.trim(),
+                    creditLimit: lim,
+                  );
+                  if (ctx.mounted) {
+                    Navigator.pop(ctx, (permanent: created, temporaryName: null));
+                  }
+                } else {
+                  final ph = phoneCtrl.text.trim();
+                  final displayTemp = ph.isNotEmpty ? '$nm ($ph)' : nm;
+                  Navigator.pop(
+                    ctx,
+                    (permanent: null, temporaryName: displayTemp),
+                  );
+                }
+              },
+              child: Text(
+                isPermanent
+                    ? s.t('සුරැක තෝරන්න', 'Save & Select')
+                    : s.t('මෙම බිලට යොදන්න', 'Use for This Bill'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    nameCtrl.dispose();
+    shopCtrl.dispose();
+    phoneCtrl.dispose();
+    limitCtrl.dispose();
+    return result;
+  }
+
   /// Searchable Customer Picker modal. Returns `(cancelled, customer)`.
   Future<(bool, Customer?)> _showCustomerSearchPicker({
     required bool allowWalkIn,
     bool onlyWithBalance = false,
+    bool allowQuickAdd = false,
   }) async {
+    // Dismiss any previously focused field keyboard so the customer list is immediately selectable!
+    FocusScope.of(context).unfocus();
     final state = context.read<AppState>();
     final s = state.strings;
     final allCustomers = onlyWithBalance
@@ -114,6 +297,7 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
 
     String query = '';
     const walkInSentinel = -1;
+    const addNewSentinel = -2;
 
     final chosenId = await showModalBottomSheet<int>(
       context: context,
@@ -128,90 +312,132 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
                 c.phone.toLowerCase().contains(q);
           }).toList();
 
-          return DraggableScrollableSheet(
-            expand: false,
-            initialChildSize: 0.72,
-            maxChildSize: 0.92,
-            builder: (ctx, scrollCtrl) => Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        s.selectCustomer,
-                        style: Theme.of(context)
-                            .textTheme
-                            .titleMedium
-                            ?.copyWith(fontWeight: FontWeight.bold),
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.close),
-                        onPressed: () => Navigator.pop(ctx),
-                      ),
-                    ],
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: TextField(
-                    autofocus: true,
-                    decoration: InputDecoration(
-                      hintText: s.searchCustomers,
-                      prefixIcon: const Icon(Icons.search),
-                      border: const OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                    onChanged: (v) => setModalState(() => query = v),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Expanded(
-                  child: ListView(
-                    controller: scrollCtrl,
-                    children: [
-                      if (allowWalkIn && query.trim().isEmpty)
-                        ListTile(
-                          leading: const CircleAvatar(
-                            child: Icon(Icons.person_outline),
-                          ),
-                          title: Text(s.walkInCustomer),
-                          onTap: () => Navigator.pop(ctx, walkInSentinel),
+          return Padding(
+            padding: EdgeInsets.only(
+              bottom: MediaQuery.of(ctx).viewInsets.bottom,
+            ),
+            child: DraggableScrollableSheet(
+              expand: false,
+              initialChildSize: 0.72,
+              maxChildSize: 0.92,
+              builder: (ctx, scrollCtrl) => Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          s.selectCustomer,
+                          style: Theme.of(context)
+                              .textTheme
+                              .titleMedium
+                              ?.copyWith(fontWeight: FontWeight.bold),
                         ),
-                      if (filtered.isEmpty)
-                        Padding(
-                          padding: const EdgeInsets.all(24),
-                          child: Center(child: Text(s.noData)),
-                        )
-                      else
-                        ...filtered.map((c) => ListTile(
-                              leading: const CircleAvatar(
-                                child: Icon(Icons.store_outlined),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (allowQuickAdd)
+                              FilledButton.tonalIcon(
+                                onPressed: () =>
+                                    Navigator.pop(ctx, addNewSentinel),
+                                icon: const Icon(Icons.person_add_alt_1, size: 18),
+                                label: Text(
+                                  s.t('+ නව ගැනුම්කරු', '+ Add New'),
+                                ),
                               ),
-                              title: Text(
-                                c.displayLabel,
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.w600),
-                              ),
-                              subtitle: Text(
-                                '${c.phone}  •  ${s.t("ණය", "Bal")}: ${s.currency} ${_money.format(c.outstandingBalance)}',
-                              ),
-                              trailing: c.outstandingBalance > 0
-                                  ? Text(
-                                      '${s.currency} ${_money.format(c.outstandingBalance)}',
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        color: Colors.orange.shade800,
-                                      ),
-                                    )
-                                  : null,
-                              onTap: () => Navigator.pop(ctx, c.id),
-                            )),
-                    ],
+                            IconButton(
+                              icon: const Icon(Icons.close),
+                              onPressed: () => Navigator.pop(ctx),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: TextField(
+                      autofocus: false,
+                      decoration: InputDecoration(
+                        hintText: s.searchCustomers,
+                        prefixIcon: const Icon(Icons.search),
+                        border: const OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      onChanged: (v) => setModalState(() => query = v),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: ListView(
+                      controller: scrollCtrl,
+                      keyboardDismissBehavior:
+                          ScrollViewKeyboardDismissBehavior.onDrag,
+                      children: [
+                        if (allowQuickAdd)
+                          ListTile(
+                            leading: CircleAvatar(
+                              backgroundColor: Theme.of(ctx)
+                                  .colorScheme
+                                  .primaryContainer,
+                              child: Icon(
+                                Icons.person_add_alt_1,
+                                color: Theme.of(ctx).colorScheme.primary,
+                              ),
+                            ),
+                            title: Text(
+                              s.t('+ නව ගැනුම්කරුවෙක් එක් කරන්න (තාවකාලික / ස්ථිර)',
+                                  '+ Add New Customer (Temporary or Permanent)'),
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                color: Theme.of(ctx).colorScheme.primary,
+                              ),
+                            ),
+                            onTap: () => Navigator.pop(ctx, addNewSentinel),
+                          ),
+                        if (allowWalkIn && query.trim().isEmpty)
+                          ListTile(
+                            leading: const CircleAvatar(
+                              child: Icon(Icons.person_outline),
+                            ),
+                            title: Text(s.walkInCustomer),
+                            onTap: () => Navigator.pop(ctx, walkInSentinel),
+                          ),
+                        if (filtered.isEmpty)
+                          Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Center(child: Text(s.noData)),
+                          )
+                        else
+                          ...filtered.map((c) => ListTile(
+                                leading: const CircleAvatar(
+                                  child: Icon(Icons.store_outlined),
+                                ),
+                                title: Text(
+                                  c.displayLabel,
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w600),
+                                ),
+                                subtitle: Text(
+                                  '${c.phone}  •  ${s.t("ණය", "Bal")}: ${s.currency} ${_money.format(c.outstandingBalance)}',
+                                ),
+                                trailing: c.outstandingBalance > 0
+                                    ? Text(
+                                        '${s.currency} ${_money.format(c.outstandingBalance)}',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          color: Colors.orange.shade800,
+                                        ),
+                                      )
+                                    : null,
+                                onTap: () => Navigator.pop(ctx, c.id),
+                              )),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
           );
         },
@@ -219,7 +445,30 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
     );
 
     if (chosenId == null) return (true, null);
-    if (chosenId == walkInSentinel) return (false, null);
+    if (chosenId == addNewSentinel) {
+      final quick = await _showQuickAddCustomerDialog();
+      if (quick == null) return (true, null);
+      if (quick.permanent != null) {
+        if (mounted) setState(() => _tempCustomerName = null);
+        return (false, quick.permanent);
+      }
+      if (quick.temporaryName != null && quick.temporaryName!.isNotEmpty) {
+        if (mounted) {
+          setState(() {
+            _selectedCustomer = null;
+            _tempCustomerName = quick.temporaryName;
+            _includePrevBalance = false;
+          });
+        }
+        return (true, null); // handled directly via _tempCustomerName
+      }
+      return (true, null);
+    }
+    if (chosenId == walkInSentinel) {
+      if (mounted) setState(() => _tempCustomerName = null);
+      return (false, null);
+    }
+    if (mounted) setState(() => _tempCustomerName = null);
     final matches = state.customers.where((c) => c.id == chosenId);
     return (false, matches.isNotEmpty ? matches.first : null);
   }
@@ -724,9 +973,13 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
 
     setState(() => _saving = true);
     try {
+      final effectiveWalkIn = (_tempCustomerName != null &&
+              _tempCustomerName!.trim().isNotEmpty)
+          ? _tempCustomerName!.trim()
+          : s.walkInCustomer;
       final savedSale = await state.completeSale(
         customer: _selectedCustomer,
-        walkInName: s.walkInCustomer,
+        walkInName: effectiveWalkIn,
         paymentMode: _paymentMode,
         items: List<SaleItem>.from(_cart),
         paidAmount: paid,
@@ -823,6 +1076,7 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
         _cart.clear();
         _selectedBatch = null;
         _selectedCustomer = null;
+        _tempCustomerName = null;
         _paymentMode = PaymentMode.cash;
         _isCheque = false;
         _includePrevBalance = false;
@@ -861,6 +1115,27 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
     if (_selectedBatch != null) {
       final match = batches.where((b) => b.id == _selectedBatch!.id);
       _selectedBatch = match.isNotEmpty ? match.first : null;
+    }
+    // Group available batches by Vendor / Source for 2-step Tile selection
+    final vendorGroups = <String, List<FruitBatch>>{};
+    for (final b in batches) {
+      final key = b.sourceDisplayName;
+      vendorGroups.putIfAbsent(key, () => []).add(b);
+    }
+    if (_selectedVendorSource != null &&
+        !vendorGroups.containsKey(_selectedVendorSource)) {
+      _selectedVendorSource = null;
+    }
+    if (_selectedVendorSource == null && _selectedBatch != null) {
+      _selectedVendorSource = _selectedBatch!.sourceDisplayName;
+    }
+    final activeVendorBatches = _selectedVendorSource != null
+        ? (vendorGroups[_selectedVendorSource!] ?? const <FruitBatch>[])
+        : const <FruitBatch>[];
+    if (_selectedVendorSource != null &&
+        activeVendorBatches.length == 1 &&
+        _selectedBatch?.id != activeVendorBatches.first.id) {
+      _selectedBatch = activeVendorBatches.first;
     }
     if (_selectedCustomer != null) {
       final match = customers.where((c) => c.id == _selectedCustomer!.id);
@@ -966,42 +1241,234 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
                             'No available batches. Add Stock In from the Vendors tab first.'),
                       ),
                     )
-                  else
-                    DropdownButtonFormField<int>(
-                      key: ValueKey(_selectedBatch?.id),
-                      isExpanded: true,
-                      initialValue: _selectedBatch?.id,
-                      decoration: InputDecoration(
-                        labelText: s.selectBatch,
-                        border: const OutlineInputBorder(),
-                        prefixIcon: const Icon(Icons.inventory_2_outlined),
-                      ),
-                      items: batches.map((b) {
-                        final fruitLabel =
-                            FruitCatalogItem.resolveForLanguage(b.fruitName, lang);
-                        final remLabel = b.isBoxes
-                            ? '${b.remainingCrates - _alreadyInCartBoxes(b.id!)} ${s.unitBoxes}'
-                            : '${(b.remainingWeightKg - _alreadyInCartWeight(b.id!)).toStringAsFixed(1)} Kg';
-                        final srcTag = b.isPurchased ? '[${s.purchasedStock}] ' : '';
-                        return DropdownMenuItem<int>(
-                          value: b.id,
-                          child: Text(
-                            '$srcTag$fruitLabel • ${b.batchCode} (${b.sourceDisplayName}) — $remLabel',
-                            overflow: TextOverflow.ellipsis,
+                  else ...[
+                    // Step 1: Vendor Tiles
+                    Text(
+                      '1. ${s.t("වෙන්ඩර් තෝරන්න", "Select Vendor")}',
+                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                            fontWeight: FontWeight.bold,
+                            color: Theme.of(context).colorScheme.primary,
+                          ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: vendorGroups.entries.map((entry) {
+                        final vendorLabel = entry.key;
+                        final vBatches = entry.value;
+                        final selected = _selectedVendorSource == vendorLabel;
+                        final singleFruit = vBatches.length == 1
+                            ? FruitCatalogItem.resolveForLanguage(
+                                vBatches.first.fruitName,
+                                lang,
+                              )
+                            : null;
+                        return InkWell(
+                          borderRadius: BorderRadius.circular(12),
+                          onTap: () {
+                            setState(() {
+                              _selectedVendorSource = vendorLabel;
+                              _boxesCtrl.clear();
+                              _weightCtrl.clear();
+                              _priceCtrl.clear();
+                              _priceByBox = true;
+                              // If vendor only has 1 stock type, auto-select it immediately!
+                              if (vBatches.length == 1) {
+                                _selectedBatch = vBatches.first;
+                              } else {
+                                _selectedBatch = null;
+                              }
+                            });
+                          },
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 140),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
+                            ),
+                            decoration: BoxDecoration(
+                              color: selected
+                                  ? Theme.of(context).colorScheme.primary
+                                  : Theme.of(context)
+                                      .colorScheme
+                                      .surfaceContainerHighest
+                                      .withValues(alpha: 0.65),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: selected
+                                    ? Theme.of(context).colorScheme.primary
+                                    : Theme.of(context)
+                                        .colorScheme
+                                        .outlineVariant,
+                                width: selected ? 1.8 : 1,
+                              ),
+                            ),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.storefront_outlined,
+                                      size: 16,
+                                      color: selected
+                                          ? Colors.white
+                                          : Theme.of(context)
+                                              .colorScheme
+                                              .primary,
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      vendorLabel,
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 13.5,
+                                        color: selected ? Colors.white : null,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  singleFruit ??
+                                      '${vBatches.length} ${s.t("තොග වර්ග", "stock types")}',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: selected
+                                        ? Colors.white.withValues(alpha: 0.9)
+                                        : Theme.of(context)
+                                            .textTheme
+                                            .bodySmall
+                                            ?.color,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         );
                       }).toList(),
-                      onChanged: (id) {
-                        setState(() {
-                          _selectedBatch =
-                              batches.firstWhere((b) => b.id == id);
-                          _boxesCtrl.clear();
-                          _weightCtrl.clear();
-                          _priceCtrl.clear();
-                          _priceByBox = true;
-                        });
-                      },
                     ),
+
+                    // Step 2: Fruit Type / Stock Batch Tiles
+                    if (_selectedVendorSource != null &&
+                        activeVendorBatches.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Text(
+                            '2. ${s.t("පළතුරු වර්ගය තෝරන්න", "Select Fruit Type")}',
+                            style:
+                                Theme.of(context).textTheme.labelLarge?.copyWith(
+                                      fontWeight: FontWeight.bold,
+                                      color:
+                                          Theme.of(context).colorScheme.primary,
+                                    ),
+                          ),
+                          if (activeVendorBatches.length == 1) ...[
+                            const SizedBox(width: 8),
+                            Text(
+                              '(${s.t("ස්වයංක්‍රීයව තේරී ඇත", "Auto-selected")})',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: Colors.green.shade700,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: activeVendorBatches.map((b) {
+                          final fruitLabel =
+                              FruitCatalogItem.resolveForLanguage(
+                            b.fruitName,
+                            lang,
+                          );
+                          final remLabel = b.isBoxes
+                              ? '${b.remainingCrates - _alreadyInCartBoxes(b.id!)} ${s.unitBoxes}'
+                              : '${(b.remainingWeightKg - _alreadyInCartWeight(b.id!)).toStringAsFixed(1)} Kg';
+                          final isSelected = _selectedBatch?.id == b.id;
+                          return InkWell(
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: () {
+                              setState(() {
+                                _selectedBatch = b;
+                                _boxesCtrl.clear();
+                                _weightCtrl.clear();
+                                _priceCtrl.clear();
+                                _priceByBox = true;
+                              });
+                            },
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 140),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 10,
+                              ),
+                              decoration: BoxDecoration(
+                                color: isSelected
+                                    ? Theme.of(context)
+                                        .colorScheme
+                                        .primaryContainer
+                                    : Theme.of(context)
+                                        .colorScheme
+                                        .surfaceContainerLow,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: isSelected
+                                      ? Theme.of(context).colorScheme.primary
+                                      : Theme.of(context)
+                                          .colorScheme
+                                          .outlineVariant,
+                                  width: isSelected ? 2 : 1,
+                                ),
+                              ),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      if (isSelected) ...[
+                                        Icon(
+                                          Icons.check_circle,
+                                          size: 16,
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .primary,
+                                        ),
+                                        const SizedBox(width: 4),
+                                      ],
+                                      Text(
+                                        fruitLabel,
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 13.5,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    '${b.isPurchased ? '[${s.purchasedStock}] ' : ''}${b.batchCode} • $remLabel',
+                                    style:
+                                        Theme.of(context).textTheme.bodySmall,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ],
+                  ],
                   if (_selectedBatch != null) ...[
                     const SizedBox(height: 8),
                     Wrap(
@@ -1478,10 +1945,12 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
                     onTap: () async {
                       final (cancelled, picked) = await _showCustomerSearchPicker(
                         allowWalkIn: true,
+                        allowQuickAdd: true,
                       );
                       if (!cancelled && mounted) {
                         setState(() {
                           _selectedCustomer = picked;
+                          _tempCustomerName = null;
                           if (picked == null || picked.outstandingBalance <= 0.001) {
                             _includePrevBalance = false;
                           }
@@ -1493,20 +1962,25 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
                         labelText: s.selectCustomer,
                         border: const OutlineInputBorder(),
                         prefixIcon: const Icon(Icons.search),
-                        suffixIcon: _selectedCustomer != null
+                        suffixIcon: (_selectedCustomer != null ||
+                                _tempCustomerName != null)
                             ? IconButton(
                                 icon: const Icon(Icons.clear),
                                 onPressed: () => setState(() {
                                   _selectedCustomer = null;
+                                  _tempCustomerName = null;
                                   _includePrevBalance = false;
                                 }),
                               )
                             : const Icon(Icons.arrow_drop_down),
                       ),
                       child: Text(
-                        _selectedCustomer == null
-                            ? s.walkInCustomer
-                            : '${_selectedCustomer!.displayLabel} — ${s.t("ණය", "Bal")}: ${s.currency} ${_money.format(_selectedCustomer!.outstandingBalance)}',
+                        _selectedCustomer != null
+                            ? '${_selectedCustomer!.displayLabel} — ${s.t("ණය", "Bal")}: ${s.currency} ${_money.format(_selectedCustomer!.outstandingBalance)}'
+                            : (_tempCustomerName != null &&
+                                    _tempCustomerName!.trim().isNotEmpty)
+                                ? '[${s.t("තාවකාලික", "TEMP")}] ${_tempCustomerName!}'
+                                : s.walkInCustomer,
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),

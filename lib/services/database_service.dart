@@ -689,6 +689,30 @@ class DatabaseService {
     );
   }
 
+  /// Removes a customer record while detaching historical sales/payments so past bills stay intact.
+  Future<void> deleteCustomer(int customerId) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      await txn.rawUpdate(
+        'UPDATE sales SET customer_id = NULL WHERE customer_id = ?',
+        [customerId],
+      );
+      await txn.rawUpdate(
+        'UPDATE sale_returns SET customer_id = NULL WHERE customer_id = ?',
+        [customerId],
+      );
+      await txn.rawUpdate(
+        'UPDATE credit_payments SET customer_id = NULL WHERE customer_id = ?',
+        [customerId],
+      );
+      await txn.rawUpdate(
+        'UPDATE old_credit_entries SET customer_id = NULL WHERE customer_id = ?',
+        [customerId],
+      );
+      await txn.delete('customers', where: 'id = ?', whereArgs: [customerId]);
+    });
+  }
+
   // -------------------- POS SALES --------------------
 
   Future<String> generateNextInvoiceNo() async {
@@ -1969,6 +1993,24 @@ class DatabaseService {
           );
         }
       }
+    });
+  }
+
+  /// Clears all shop sales, stock batches, returns, settlements, payments, and
+  /// resets customer credit balances to 0 while preserving Vendors, Customers,
+  /// Fruit Catalog, Settings, and License. Requires POS License admin approval.
+  Future<void> clearShopSalesHistory() async {
+    final db = await database;
+    await db.transaction((txn) async {
+      await txn.delete('sale_items');
+      await txn.delete('sale_returns');
+      await txn.delete('sales');
+      await txn.delete('vendor_settlements');
+      await txn.delete('credit_payments');
+      await txn.delete('old_credit_entries');
+      await txn.delete('labor_payments');
+      await txn.delete('fruit_batches');
+      await txn.rawUpdate('UPDATE customers SET outstanding_balance = 0.0');
     });
   }
 }

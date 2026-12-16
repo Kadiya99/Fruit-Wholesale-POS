@@ -11,6 +11,7 @@ import '../models/shop_settings.dart';
 import '../providers/app_state.dart';
 import '../services/backup_service.dart';
 import '../services/database_service.dart';
+import '../services/firebase_license_service.dart';
 import '../services/google_drive_backup_service.dart';
 import '../services/receipt_renderer.dart';
 import '../services/thermal_printer_service.dart';
@@ -73,6 +74,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late bool _showBrandingFooter;
   bool _customIntervalMode = false;
   bool _initialized = false;
+  ClearHistoryRequestRecord? _clearRequest;
+  bool _checkingClearReq = false;
 
   static const List<(String, String)> _themePresets = [
     ('#1B7F4B', 'POS Green'),
@@ -84,6 +87,201 @@ class _SettingsScreenState extends State<SettingsScreen> {
     ('#B45309', 'Amber Gold'),
     ('#334155', 'Graphite Slate'),
   ];
+
+  Future<void> _refreshClearHistoryStatus({bool silent = false}) async {
+    final state = context.read<AppState>();
+    if (!mounted) return;
+    setState(() => _checkingClearReq = true);
+    final req = await FirebaseLicenseService.fetchClearHistoryRequest(
+      deviceId: state.deviceId,
+    );
+    if (!mounted) return;
+    setState(() {
+      _clearRequest = req;
+      _checkingClearReq = false;
+    });
+    if (!silent) {
+      final s = state.strings;
+      final msg = req == null
+          ? s.t('අනුමැති ඉල්ලීමක් නොමැත.', 'No clear history request found.')
+          : req.isApproved
+              ? s.t('පරිපාලක විසින් අනුමත කර ඇත! දැන් ඉතිහාසය මකා දැමිය හැක.',
+                  'Approved by POS License Admin! You can clear history now.')
+              : req.isPending
+                  ? s.t('පරිපාලකගේ අනුමැතිය තවමත් බලාපොරොත්තුවෙන් පවතී...',
+                      'Still waiting for POS License Admin approval...')
+                  : req.isRejected
+                      ? s.t('ඉල්ලීම පරිපාලක විසින් ප්‍රතික්ෂේප කරන ලදී.',
+                          'Clear request was rejected by Admin.')
+                      : s.t('පෙර මැකීම සම්පූර්ණයි.',
+                          'Previous clear request already completed.');
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+    }
+  }
+
+  Future<void> _requestClearShopHistory() async {
+    final state = context.read<AppState>();
+    final s = state.strings;
+    final reasonCtrl = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Row(
+          children: [
+            Icon(Icons.delete_forever_outlined, color: Colors.red.shade700),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                s.t('අලෙවි ඉතිහාසය මැකීමේ අනුමැතිය ඉල්ලන්න',
+                    'Request Clear Shop History'),
+              ),
+            ),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              s.t(
+                'මෙය ක්‍රියාත්මක කිරීමට POS License ඇප් එකෙන් පරිපාලකගේ අනුමැතිය අවශ්‍යයි. අනුමත කළ පසු සියලුම බිල්පත්, තොග, ගෙවීම්, ණය සහ වෙන්ඩර් ගිණුම් ඉතිහාසය මැකී යනු ඇත (වෙන්ඩර්වරු, පාරිභෝගිකයින් සහ සැකසුම් සුරැකී පවතී).',
+                'Clearing shop history requires approval from the POS License Admin app. Once approved, all bills, stock batches, returns, payments, credit balances & settlements will be cleared (Vendors, Customers, Fruit Catalog & Settings are kept).',
+              ),
+              style: Theme.of(ctx).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: reasonCtrl,
+              maxLines: 2,
+              decoration: InputDecoration(
+                labelText: s.t('හේතුව (විකල්ප)', 'Reason (Optional)'),
+                hintText: s.t('උදා: නව වසර ආරම්භය / පරීක්ෂණ දත්ත මැකීම',
+                    'e.g. New season reset / Clear test bills'),
+                border: const OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(s.cancel),
+          ),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red.shade700),
+            onPressed: () => Navigator.pop(ctx, true),
+            icon: const Icon(Icons.send_outlined, size: 18),
+            label: Text(s.t('අනුමැතිය ඉල්ලන්න', 'Send Request')),
+          ),
+        ],
+      ),
+    );
+    final reason = reasonCtrl.text.trim();
+    reasonCtrl.dispose();
+    if (confirmed != true || !mounted) return;
+    setState(() => _checkingClearReq = true);
+    try {
+      await FirebaseLicenseService.submitClearHistoryRequest(
+        deviceId: state.deviceId,
+        phone: state.settings.signedInPhone.isNotEmpty
+            ? state.settings.signedInPhone
+            : state.settings.phone,
+        shopName: state.settings.activeShopName(state.settings.language),
+        reason: reason,
+        platform: 'android',
+      );
+      await _refreshClearHistoryStatus(silent: true);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            s.t(
+              'අනුමැති ඉල්ලීම POS License ඇප් වෙත යවන ලදී! පරිපාලක අනුමත කළ පසු "අනුමැතිය පරීක්ෂා කරන්න" ඔබන්න.',
+              'Approval request sent to POS License app! Tap "Check Approval" once admin approves.',
+            ),
+          ),
+          backgroundColor: Colors.orange.shade800,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _checkingClearReq = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$e'), backgroundColor: Colors.red.shade700),
+      );
+    }
+  }
+
+  Future<void> _executeApprovedClearHistory() async {
+    final state = context.read<AppState>();
+    final s = state.strings;
+    final fresh = await FirebaseLicenseService.fetchClearHistoryRequest(
+      deviceId: state.deviceId,
+    );
+    if (!mounted) return;
+    setState(() => _clearRequest = fresh);
+    if (fresh == null || !fresh.isApproved) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            s.t('පරිපාලකගේ අනුමැතිය තවමත් ලැබී නැත.',
+                'Not approved by POS License Admin yet.'),
+          ),
+          backgroundColor: Colors.red.shade700,
+        ),
+      );
+      return;
+    }
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          s.t('සියලු අලෙවි ඉතිහාසය මකා දමන්නද?', 'Confirm Clear Shop History?'),
+        ),
+        content: Text(
+          s.t(
+            'මෙය ආපසු හැරවිය නොහැක! සියලුම බිල්පත්, තොග, ගෙවීම්, ණය සහ ගිණුම් පියවීම් ස්ථිරවම මැකී යනු ඇත. ඉදිරියට යන්නද?',
+            'This cannot be undone! All sales, stock batches, returns, payments, settlements, and customer balances will be permanently cleared. Continue?',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(s.cancel),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red.shade700),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(s.t('ඔව්, සියල්ල මකන්න', 'Yes, Clear History')),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+
+    setState(() => _checkingClearReq = true);
+    try {
+      await state.clearShopSalesHistory(fresh);
+      await _refreshClearHistoryStatus(silent: true);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            s.t('ආයතනයේ අලෙවි ඉතිහාසය සාර්ථකව මකා දමන ලදී!',
+                'Shop sales history cleared successfully!'),
+          ),
+          backgroundColor: Colors.green.shade700,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _checkingClearReq = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$e'), backgroundColor: Colors.red.shade700),
+      );
+    }
+  }
 
   @override
   void didChangeDependencies() {
@@ -486,8 +684,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final s = state.strings;
 
     int modalContrast = _printContrast;
+    int modalFontScale = state.settings.billFontScalePercent.clamp(80, 140);
     RenderedReceipt rendered = await ReceiptRenderer.renderTestPrint(
-      settings: state.settings.copyWith(printContrast: modalContrast),
+      settings: state.settings.copyWith(
+        printContrast: modalContrast,
+        billFontScalePercent: modalFontScale,
+      ),
       strings: s,
       simulateThermalMonochrome: true,
     );
@@ -504,7 +706,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         builder: (ctx, setModalState) => Dialog(
           insetPadding: const EdgeInsets.all(16),
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 460, maxHeight: 760),
+            constraints: const BoxConstraints(maxWidth: 460, maxHeight: 780),
             child: Column(
               children: [
                 AppBar(
@@ -549,7 +751,54 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           setModalState(() => rendering = true);
                           setState(() => _printContrast = nextVal);
                           await state.updateSettings(
-                            state.settings.copyWith(printContrast: nextVal),
+                            state.settings.copyWith(
+                              printContrast: nextVal,
+                              billFontScalePercent: modalFontScale,
+                            ),
+                          );
+                          final updated = await ReceiptRenderer.renderTestPrint(
+                            settings: state.settings,
+                            strings: s,
+                            simulateThermalMonochrome: true,
+                          );
+                          if (ctx.mounted) {
+                            setModalState(() {
+                              rendered = updated;
+                              rendering = false;
+                            });
+                          }
+                        },
+                      ),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            '${s.t("බිල් අකුරු ප්‍රමාණය", "Bill Font Size")}: $modalFontScale%',
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                          Text(
+                            s.t('කුඩා ↔ විශාල', 'Small ↔ Large'),
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ],
+                      ),
+                      Slider(
+                        value: modalFontScale.toDouble(),
+                        min: 80,
+                        max: 140,
+                        divisions: 12,
+                        label: '$modalFontScale%',
+                        onChanged: (v) {
+                          setModalState(() => modalFontScale = v.round());
+                        },
+                        onChangeEnd: (v) async {
+                          final nextFont = v.round();
+                          setModalState(() => rendering = true);
+                          await state.updateSettings(
+                            state.settings.copyWith(
+                              printContrast: modalContrast,
+                              billFontScalePercent: nextFont,
+                            ),
                           );
                           final updated = await ReceiptRenderer.renderTestPrint(
                             settings: state.settings,
@@ -2929,6 +3178,127 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
 
           const SizedBox(height: 12),
+
+          // Clear Shop Sales History (Requires POS License Admin Authorization)
+          Card(
+            color: Colors.red.withValues(alpha: 0.05),
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Icon(Icons.delete_sweep_outlined,
+                          color: Colors.red.shade700),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          s.t('ආයතන අලෙවි ඉතිහාසය මැකීම (Clear Shop History)',
+                              'Clear Shop Sales History'),
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 15,
+                          ),
+                        ),
+                      ),
+                      if (_checkingClearReq)
+                        const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    s.t(
+                      'සියලුම බිල්පත්, තොග සහ ගෙවීම් ඉතිහාසය මැකීමට POS License ඇප් අනුමැතිය අවශ්‍ය වේ.',
+                      'Requires authorization from the POS License Admin app before clearing bills, stock batches, returns & payments.',
+                    ),
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  if (_clearRequest != null && !_clearRequest!.isCompleted) ...[
+                    const SizedBox(height: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: _clearRequest!.isApproved
+                            ? Colors.green.withValues(alpha: 0.14)
+                            : _clearRequest!.isRejected
+                                ? Colors.red.withValues(alpha: 0.14)
+                                : Colors.orange.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        _clearRequest!.isApproved
+                            ? s.t('තත්ත්වය: අනුමතයි — දැන් මකා දැමිය හැක!',
+                                'Status: APPROVED — Ready to clear!')
+                            : _clearRequest!.isRejected
+                                ? s.t('තත්ත්වය: පරිපාලක විසින් ප්‍රතික්ෂේප කරන ලදී',
+                                    'Status: Rejected by Admin')
+                                : s.t('තත්ත්වය: POS License අනුමැතිය බලාපොරොත්තුවෙන්...',
+                                    'Status: Pending POS License Admin approval...'),
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          fontSize: 12.5,
+                          color: _clearRequest!.isApproved
+                              ? Colors.green.shade800
+                              : _clearRequest!.isRejected
+                                  ? Colors.red.shade800
+                                  : Colors.orange.shade900,
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      if (_clearRequest != null && _clearRequest!.isApproved)
+                        FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                              backgroundColor: Colors.red.shade700),
+                          onPressed: _checkingClearReq
+                              ? null
+                              : _executeApprovedClearHistory,
+                          icon: const Icon(Icons.delete_forever, size: 18),
+                          label: Text(
+                            s.t('ඉතිහාසය දැන් මකන්න', 'Clear History Now'),
+                          ),
+                        )
+                      else
+                        OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                              foregroundColor: Colors.red.shade700),
+                          onPressed: _checkingClearReq
+                              ? null
+                              : _requestClearShopHistory,
+                          icon: const Icon(Icons.lock_reset_outlined, size: 18),
+                          label: Text(
+                            s.t('මැකීමේ අනුමැතිය ඉල්ලන්න',
+                                'Request Clear Approval'),
+                          ),
+                        ),
+                      OutlinedButton.icon(
+                        onPressed: _checkingClearReq
+                            ? null
+                            : () => _refreshClearHistoryStatus(),
+                        icon: const Icon(Icons.refresh, size: 18),
+                        label: Text(
+                          s.t('අනුමැතිය පරීක්ෂා කරන්න', 'Check Approval'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+          const SizedBox(height: 12),
           Card(
             child: ListTile(
               leading: const Icon(Icons.gavel_outlined),
@@ -2946,7 +3316,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const SizedBox(height: 16),
           Center(
             child: Text(
-              '${s.appTitle} • v1.2.0',
+              '${s.appTitle} • v1.2.1',
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ),
