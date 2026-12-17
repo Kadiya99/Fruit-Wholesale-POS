@@ -23,7 +23,7 @@ android {
         minSdk = 23
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
-        versionName = "1.1.6"
+        versionName = flutter.versionName
         multiDexEnabled = true
     }
 

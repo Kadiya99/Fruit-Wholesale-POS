@@ -625,7 +625,7 @@ class _PhoneSignInScreenState extends State<PhoneSignInScreen> {
                 const SizedBox(height: 16),
                 Center(
                   child: Text(
-                    '${s.appTitle} • v1.2.1',
+                    '${s.appTitle} • v1.2.2',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ),

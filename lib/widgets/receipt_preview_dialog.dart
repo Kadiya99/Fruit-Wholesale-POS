@@ -161,7 +161,8 @@ class _ReceiptPreviewDialogState extends State<ReceiptPreviewDialog> {
                       Expanded(
                         child: OutlinedButton.icon(
                           onPressed: () => PdfReportService.shareImageReceiptAsPng(
-                            receiptPngBytes: widget.rendered.previewPngBytes,
+                            receiptPngBytes:
+                                widget.rendered.effectiveSharePngBytes,
                             title: widget.title.replaceAll('#', ''),
                           ),
                           icon: const Icon(Icons.image_outlined, size: 18),
@@ -172,7 +173,8 @@ class _ReceiptPreviewDialogState extends State<ReceiptPreviewDialog> {
                       Expanded(
                         child: OutlinedButton.icon(
                           onPressed: () => PdfReportService.shareImageReceiptAsPdf(
-                            receiptPngBytes: widget.rendered.previewPngBytes,
+                            receiptPngBytes:
+                                widget.rendered.effectiveSharePngBytes,
                             title: widget.title.replaceAll('#', ''),
                           ),
                           icon: const Icon(Icons.picture_as_pdf, size: 18),

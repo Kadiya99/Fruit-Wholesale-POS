@@ -23,6 +23,9 @@
     <!-- In-App APK Auto-Update Installer -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!-- Bill Release & License Expiry Reminder Notifications (Android 13+) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
     <application
         android:label="Fruit Wholesale POS"
         android:name="${applicationName}"

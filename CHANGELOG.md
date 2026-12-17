@@ -4,6 +4,35 @@ All notable changes to **Fruit Wholesale POS (Android)** are documented in this 
 
 ---
 
+## [v1.2.2] — 2026-12-17 (Build `1.2.2+13`)
+
+### ✨ New Features & Improvements
+- **Simple Mode POS Billing (`Simple` / `Classic` toggle in POS Billing AppBar)**:
+  - Tap **Select Batch** to open a clean **Vendor Tiles → Fruit Type Tiles** popup (auto-selects automatically when a vendor has only 1 stock type).
+  - **Price By (KG or Box)** selector defaults to **Per KG** automatically.
+  - **Additional Charges popup box** for Labor Fee (Pro), Transport Fee (Pro), and Discount with live Grand Total.
+  - **Pay Now popup box** with **4 Payment Mode Tiles** (`Cash`, `Bank` [Pro], `Credit` [+ Cheque if Pro], `Partial`), **Select Customer** bar (searchable + Temporary/Permanent quick add + optional Previous Credit Balance), Paid Amount, Balance Due & Save/Print actions.
+- **Notifications (Bill Release & 3-Day License Expiry Reminder)**:
+  - Native Android notifications (`POST_NOTIFICATIONS` + dedicated `Bill Releases` & `License Expiry Reminders` channels) notify whenever a bill is released and remind Full Access users when their license is expiring within **≤ 3 days**.
+- **Other Payments — Print From History Only**:
+  - Saving an **Other Payment** no longer auto-opens the print output immediately; vouchers can be viewed and printed anytime from **Other Payments History**.
+- **Reports — Every Bill Opens Print Output**:
+  - Tapping any bill, credit payment, item return, or other payment row across **every** Daily Sales Report section (Invoices, Total Sales, Cash Sales, Bank Sales, Credit Given / Cash Credit / Cheque Credit, Credit Collected, Returns, Other Payments) now opens its **Receipt Print/Share Preview** (including Customer + Shop copies for Cheque bills).
+- **Company Logo Header for Shared Bills / B&W Header for Printing Only**:
+  - Sharing a bill (**Share PNG** or **Share PDF**) now renders the color **Company Logo** as the receipt header, while the B&W **Thermal Print Header Image** is used exclusively for printing (Full Access only).
+
+### 🔐 Security & Full Access Enforcement
+- **Offline Backup Ownership Check (Phone Number OR Firebase UID)**:
+  - Exported offline JSON backups now embed normalized **Phone Number** and **Firebase Auth UID** metadata. Restoring an offline backup verifies both and restores **only if at least one matches** the signed-in account.
+- **Full Access Gating**:
+  - Restricted **Old Credit History**, **Cheque Payments**, **Clear Shop Sale History**, and **Thermal Print Header Image** to **Full Access** users across both UI and business logic.
+- **Updated `SECURITY.md`**: Documented `v1.2.2` security architecture including ECDSA P-256 `FW3` licensing, offline backup Phone/UID verification, hardened Firestore rules, and platform protections.
+
+### 🐛 Bug Fixes
+- **Fixed Android Installed App Version Showing `1.1.6`**: Replaced the hardcoded `versionName = "1.1.6"` in `android/app/build.gradle` with `flutter.versionName` so Android App Info always reports the true release version (`1.2.2`).
+
+---
+
 ## [v1.2.1] — 2026-12-16 (Build `1.2.1+12`)
 
 ### ✨ New Features & Improvements

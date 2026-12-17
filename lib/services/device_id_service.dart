@@ -58,4 +58,24 @@ class DeviceIdService {
       return '';
     }
   }
+
+  /// Displays a local Android notification (bill release or license expiry reminder).
+  Future<bool> showNotification({
+    required String title,
+    required String body,
+    int id = 2001,
+    String channel = 'bills',
+  }) async {
+    try {
+      final ok = await _channel.invokeMethod<bool>('showNotification', {
+        'title': title,
+        'body': body,
+        'id': id,
+        'channel': channel,
+      });
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
 }

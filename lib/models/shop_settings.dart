@@ -105,6 +105,7 @@ class ShopSettings {
   final bool firebaseAutoSyncEnabled;
   final String lastFirebaseSyncAt;
   final String lastGoogleDriveBackupAt;
+  final bool simplePosMode;
 
   const ShopSettings({
     this.shopNameSi = 'ලංකා පළතුරු හෝල්සේල්',
@@ -162,6 +163,7 @@ class ShopSettings {
     this.firebaseAutoSyncEnabled = false,
     this.lastFirebaseSyncAt = '',
     this.lastGoogleDriveBackupAt = '',
+    this.simplePosMode = false,
   });
 
   String activeShopName(AppLanguage lang) =>
@@ -248,6 +250,7 @@ class ShopSettings {
     bool? firebaseAutoSyncEnabled,
     String? lastFirebaseSyncAt,
     String? lastGoogleDriveBackupAt,
+    bool? simplePosMode,
   }) {
     return ShopSettings(
       shopNameSi: shopNameSi ?? this.shopNameSi,
@@ -318,6 +321,7 @@ class ShopSettings {
       lastFirebaseSyncAt: lastFirebaseSyncAt ?? this.lastFirebaseSyncAt,
       lastGoogleDriveBackupAt:
           lastGoogleDriveBackupAt ?? this.lastGoogleDriveBackupAt,
+      simplePosMode: simplePosMode ?? this.simplePosMode,
     );
   }
 
@@ -366,6 +370,7 @@ class ShopSettings {
       'auto_refresh_seconds': autoRefreshSeconds,
       'setup_completed': setupCompleted,
       'firebase_auto_sync_enabled': firebaseAutoSyncEnabled,
+      'simple_pos_mode': simplePosMode,
     };
   }
 
@@ -456,6 +461,7 @@ class ShopSettings {
       setupCompleted: (map['setup_completed'] as bool?) ?? true,
       firebaseAutoSyncEnabled:
           (map['firebase_auto_sync_enabled'] as bool?) ?? false,
+      simplePosMode: (map['simple_pos_mode'] as bool?) ?? false,
     );
   }
 

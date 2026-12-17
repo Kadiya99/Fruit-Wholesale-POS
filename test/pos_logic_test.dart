@@ -13,6 +13,7 @@ import 'package:fruit_wholesale_pos/models/vendor.dart';
 import 'package:fruit_wholesale_pos/models/vendor_settlement.dart';
 import 'package:fruit_wholesale_pos/services/app_log_service.dart';
 import 'package:fruit_wholesale_pos/services/app_update_service.dart';
+import 'package:fruit_wholesale_pos/services/backup_service.dart';
 import 'package:fruit_wholesale_pos/services/cross_device_sync_service.dart';
 import 'package:fruit_wholesale_pos/services/firebase_sync_service.dart';
 import 'package:fruit_wholesale_pos/services/license_service.dart';
@@ -667,5 +668,56 @@ void main() {
     expect(restored.billFontScalePercent, 125);
     expect(restored.showBrandingFooter, isTrue);
     expect(AppUpdateService.compareVersions('1.2.1', '1.2.0'), greaterThan(0));
+  });
+
+  test('v1.2.2 simplePosMode round-trip, offline backup Phone/UID ownership & version check', () {
+    // 1. simplePosMode setting round-trip
+    const defaults = ShopSettings();
+    expect(defaults.simplePosMode, isFalse);
+    final enabled = defaults.copyWith(simplePosMode: true);
+    final restored = ShopSettings.fromBackupMap(enabled.toBackupMap());
+    expect(restored.simplePosMode, isTrue);
+
+    // 2. Offline backup ownership check: restores ONLY if Phone OR UID matches
+    expect(
+      BackupService.isBackupOwnerAuthorized(
+        backupOwnerPhone: '+94 75 075 0651',
+        backupOwnerUid: 'uid_aaa',
+        currentPhone: '0750750651',
+        currentUid: 'uid_different',
+      ),
+      isTrue, // Phone matched
+    );
+    expect(
+      BackupService.isBackupOwnerAuthorized(
+        backupOwnerPhone: '0771112222',
+        backupOwnerUid: 'uid_match_123',
+        currentPhone: '0750750651',
+        currentUid: 'uid_match_123',
+      ),
+      isTrue, // UID matched
+    );
+    expect(
+      BackupService.isBackupOwnerAuthorized(
+        backupOwnerPhone: '0771112222',
+        backupOwnerUid: 'uid_other',
+        currentPhone: '0750750651',
+        currentUid: 'uid_mine',
+      ),
+      isFalse, // Neither matched -> blocked!
+    );
+    expect(
+      BackupService.isBackupOwnerAuthorized(
+        backupOwnerPhone: '',
+        backupOwnerUid: '',
+        currentPhone: '0750750651',
+        currentUid: 'uid_mine',
+      ),
+      isFalse, // Missing both identifiers -> blocked!
+    );
+
+    // 3. Version bump to v1.2.2
+    expect(AppUpdateService.currentVersion, '1.2.2');
+    expect(AppUpdateService.compareVersions('1.2.2', '1.2.1'), greaterThan(0));
   });
 }

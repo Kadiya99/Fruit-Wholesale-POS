@@ -19,11 +19,16 @@ import 'database_service.dart';
 class RenderedReceipt {
   final Uint8List previewPngBytes;
   final List<int> escPosBytes;
+  final Uint8List? sharePngBytes;
 
   const RenderedReceipt({
     required this.previewPngBytes,
     required this.escPosBytes,
+    this.sharePngBytes,
   });
+
+  /// Color PNG used when sharing the bill (PNG or PDF) — uses Company Logo header, never B&W thermal header.
+  Uint8List get effectiveSharePngBytes => sharePngBytes ?? previewPngBytes;
 }
 
 class NonStockBillItem {
@@ -59,8 +64,10 @@ class ReceiptRenderer {
     AppStrings strings,
     int width,
   ) {
-    final shouldShow =
-        settings.showShopDetailsOnBill || settings.thermalHeaderPath == null;
+    final hasActiveThermalHeader = activeIsFullAccess &&
+        settings.thermalHeaderPath != null &&
+        settings.thermalHeaderPath!.trim().isNotEmpty;
+    final shouldShow = settings.showShopDetailsOnBill || !hasActiveThermalHeader;
     if (!shouldShow) return;
 
     final shopName = settings.activeShopName(settings.language).trim();
@@ -414,6 +421,7 @@ class ReceiptRenderer {
     return _composeReceipt(
       width: width,
       headerImagePath: settings.thermalHeaderPath,
+      companyLogoPath: settings.companyLogoPath,
       logoScalePercent: settings.thermalLogoScale,
       printContrast: settings.printContrast,
       billFontScalePercent: settings.billFontScalePercent,
@@ -505,6 +513,7 @@ class ReceiptRenderer {
     return _composeReceipt(
       width: width,
       headerImagePath: settings.thermalHeaderPath,
+      companyLogoPath: settings.companyLogoPath,
       logoScalePercent: settings.thermalLogoScale,
       printContrast: settings.printContrast,
       billFontScalePercent: settings.billFontScalePercent,
@@ -557,6 +566,7 @@ class ReceiptRenderer {
     return _composeReceipt(
       width: width,
       headerImagePath: settings.thermalHeaderPath,
+      companyLogoPath: settings.companyLogoPath,
       logoScalePercent: settings.thermalLogoScale,
       printContrast: settings.printContrast,
       billFontScalePercent: settings.billFontScalePercent,
@@ -641,6 +651,7 @@ class ReceiptRenderer {
     return _composeReceipt(
       width: width,
       headerImagePath: settings.thermalHeaderPath,
+      companyLogoPath: settings.companyLogoPath,
       logoScalePercent: settings.thermalLogoScale,
       printContrast: settings.printContrast,
       billFontScalePercent: settings.billFontScalePercent,
@@ -703,6 +714,7 @@ class ReceiptRenderer {
     return _composeReceipt(
       width: width,
       headerImagePath: settings.thermalHeaderPath,
+      companyLogoPath: settings.companyLogoPath,
       logoScalePercent: settings.thermalLogoScale,
       printContrast: settings.printContrast,
       billFontScalePercent: settings.billFontScalePercent,
@@ -838,6 +850,7 @@ class ReceiptRenderer {
     return _composeReceipt(
       width: width,
       headerImagePath: settings.thermalHeaderPath,
+      companyLogoPath: settings.companyLogoPath,
       logoScalePercent: settings.thermalLogoScale,
       printContrast: settings.printContrast,
       billFontScalePercent: settings.billFontScalePercent,
@@ -891,6 +904,7 @@ class ReceiptRenderer {
     return _composeReceipt(
       width: width,
       headerImagePath: settings.thermalHeaderPath,
+      companyLogoPath: settings.companyLogoPath,
       logoScalePercent: settings.thermalLogoScale,
       printContrast: settings.printContrast,
       billFontScalePercent: settings.billFontScalePercent,
@@ -969,6 +983,7 @@ class ReceiptRenderer {
     return _composeReceipt(
       width: width,
       headerImagePath: settings.thermalHeaderPath,
+      companyLogoPath: settings.companyLogoPath,
       logoScalePercent: settings.thermalLogoScale,
       printContrast: settings.printContrast,
       billFontScalePercent: settings.billFontScalePercent,
@@ -994,45 +1009,43 @@ class ReceiptRenderer {
     return (paperWidth * clampedScale / 100.0).round().clamp(48, paperWidth);
   }
 
-  static Future<RenderedReceipt> _composeReceipt({
+  static Future<(img.Image, ui.Image)?> _loadScaledHeaderImage(
+    String? path, {
     required int width,
-    required String? headerImagePath,
     required int logoScalePercent,
-    int printContrast = 55,
-    int billFontScalePercent = 100,
-    bool simulateThermalMonochrome = false,
+  }) async {
+    if (path == null || path.trim().isEmpty || !File(path).existsSync()) {
+      return null;
+    }
+    final rawBytes = await File(path).readAsBytes();
+    final decoded = img.decodeImage(rawBytes);
+    if (decoded == null) return null;
+    final targetW = computeScaledLogoWidth(width, logoScalePercent);
+    final scaled = decoded.width == targetW
+        ? decoded
+        : img.copyResize(
+            decoded,
+            width: targetW,
+            interpolation: img.Interpolation.average,
+          );
+    final pngBytes = Uint8List.fromList(img.encodePng(scaled));
+    final codec = await ui.instantiateImageCodec(pngBytes);
+    final frame = await codec.getNextFrame();
+    return (scaled, frame.image);
+  }
+
+  static Future<(Uint8List pngBytes, Uint8List rgbaBytes, int totalHeight)>
+      _renderCanvasWithHeader({
+    required int width,
+    required ui.Image? headerUiImg,
     required List<_ReceiptElement> elements,
+    required double fontScale,
   }) async {
     final isWide = width > 400;
-    final fontScale = billFontScalePercent.clamp(80, 140) / 100.0;
     final baseFontSize = (isWide ? 20.0 : 15.5) * fontScale;
     final horizontalPad = isWide ? 12.0 : 8.0;
     final contentWidth = width - horizontalPad * 2;
 
-    // 1. Load and scale thermal header image according to 50% / 75% / 100%
-    img.Image? headerImg;
-    ui.Image? headerUiImg;
-    if (headerImagePath != null && File(headerImagePath).existsSync()) {
-      final rawBytes = await File(headerImagePath).readAsBytes();
-      final decoded = img.decodeImage(rawBytes);
-      if (decoded != null) {
-        final targetW = computeScaledLogoWidth(width, logoScalePercent);
-        final scaled = decoded.width == targetW
-            ? decoded
-            : img.copyResize(
-                decoded,
-                width: targetW,
-                interpolation: img.Interpolation.average,
-              );
-        headerImg = scaled;
-        final pngBytes = Uint8List.fromList(img.encodePng(scaled));
-        final codec = await ui.instantiateImageCodec(pngBytes);
-        final frame = await codec.getNextFrame();
-        headerUiImg = frame.image;
-      }
-    }
-
-    // 2. Measure layout height
     final painters = <_MeasuredItem>[];
     double yCursor = 8.0;
 
@@ -1123,7 +1136,6 @@ class ReceiptRenderer {
 
     final totalHeight = (yCursor + 12.0).ceil();
 
-    // 3. Paint onto Canvas
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(
       recorder,
@@ -1195,11 +1207,47 @@ class ReceiptRenderer {
     final rgbaByteData =
         await renderedImage.toByteData(format: ui.ImageByteFormat.rawRgba);
 
-    final rgbaBytes = rgbaByteData!.buffer.asUint8List();
+    return (
+      pngByteData!.buffer.asUint8List(),
+      rgbaByteData!.buffer.asUint8List(),
+      totalHeight,
+    );
+  }
+
+  static Future<RenderedReceipt> _composeReceipt({
+    required int width,
+    required String? headerImagePath,
+    String? companyLogoPath,
+    required int logoScalePercent,
+    int printContrast = 55,
+    int billFontScalePercent = 100,
+    bool simulateThermalMonochrome = false,
+    required List<_ReceiptElement> elements,
+  }) async {
+    final fontScale = billFontScalePercent.clamp(80, 140) / 100.0;
+
+    // 1. B&W Thermal Header Image is ONLY for printing and ONLY for Full Access users.
+    final effectiveThermalHeader = activeIsFullAccess ? headerImagePath : null;
+    final loadedThermal = await _loadScaledHeaderImage(
+      effectiveThermalHeader,
+      width: width,
+      logoScalePercent: logoScalePercent,
+    );
+    final img.Image? headerImg = loadedThermal?.$1;
+    final ui.Image? headerUiImg = loadedThermal?.$2;
+
+    final (rawPreviewPng, rgbaBytes, totalHeight) =
+        await _renderCanvasWithHeader(
+      width: width,
+      headerUiImg: headerUiImg,
+      elements: elements,
+      fontScale: fontScale,
+    );
+
     final textThreshold = contrastToTextThreshold(printContrast);
     final logoThreshold = contrastToLogoThreshold(printContrast);
 
-    Uint8List previewPngBytes = pngByteData!.buffer.asUint8List();
+    Uint8List previewPngBytes = rawPreviewPng;
     if (simulateThermalMonochrome) {
       final mono = img.Image(width: width, height: totalHeight);
       final headerCutoffY = headerUiImg != null ? headerUiImg.height + 10 : 0;
@@ -1226,7 +1274,33 @@ class ReceiptRenderer {
       previewPngBytes = Uint8List.fromList(img.encodePng(mono));
     }
 
-    // 4. Build ESC/POS byte stream
+    // 2. Shared bill variant (PNG / PDF): uses Company Logo as header, NEVER B&W thermal header.
+    Uint8List sharePngBytes = rawPreviewPng;
+    final loadedShareLogo = await _loadScaledHeaderImage(
+      companyLogoPath,
+      width: width,
+      logoScalePercent: logoScalePercent,
+    );
+    if (loadedShareLogo != null) {
+      final (colorSharePng, _, _) = await _renderCanvasWithHeader(
+        width: width,
+        headerUiImg: loadedShareLogo.$2,
+        elements: elements,
+        fontScale: fontScale,
+      );
+      sharePngBytes = colorSharePng;
+    } else if (headerUiImg != null) {
+      // No Company Logo set, but B&W thermal header is print-only — omit it on shared bills
+      final (cleanSharePng, _, _) = await _renderCanvasWithHeader(
+        width: width,
+        headerUiImg: null,
+        elements: elements,
+        fontScale: fontScale,
+      );
+      sharePngBytes = cleanSharePng;
+    }
+
+    // 3. Build ESC/POS byte stream (Thermal print uses B&W header only for Full Access)
     final escBytes = <int>[
       0x1B, 0x40, // ESC @ Initialize printer
       0x1B, 0x61, 0x01, // ESC a 1 Center align
@@ -1258,6 +1332,7 @@ class ReceiptRenderer {
     return RenderedReceipt(
       previewPngBytes: previewPngBytes,
       escPosBytes: escBytes,
+      sharePngBytes: sharePngBytes,
     );
   }
 

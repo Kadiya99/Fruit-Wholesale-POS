@@ -26,7 +26,7 @@ class CloudLicenseRecord {
     required this.deviceId,
     required this.phone,
     this.platform = 'android',
-    this.appVersion = '1.2.1',
+    this.appVersion = '1.2.2',
     this.licenseKey = '',
     this.status = 'pending',
     this.planDays = 0,
@@ -149,7 +149,7 @@ class FirebaseLicenseService {
     int planDays = 0,
     String planLabel = '',
     bool trialUsed = false,
-    String appVersion = '1.2.1',
+    String appVersion = '1.2.2',
     String platform = 'android',
   }) async {
     final normId = LicenseService.normalizeDeviceId(deviceId);

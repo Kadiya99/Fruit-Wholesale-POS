@@ -65,6 +65,7 @@ class SettingsService {
   static const _kFirebaseAutoSync = 'firebase_auto_sync_enabled';
   static const _kLastFirebaseSyncAt = 'last_firebase_sync_at';
   static const _kLastDriveBackupAt = 'last_google_drive_backup_at';
+  static const _kSimplePosMode = 'simple_pos_mode';
 
   Future<ShopSettings> loadSettings() async {
     final prefs = await SharedPreferences.getInstance();
@@ -159,6 +160,7 @@ class SettingsService {
       firebaseAutoSyncEnabled: prefs.getBool(_kFirebaseAutoSync) ?? false,
       lastFirebaseSyncAt: prefs.getString(_kLastFirebaseSyncAt) ?? '',
       lastGoogleDriveBackupAt: prefs.getString(_kLastDriveBackupAt) ?? '',
+      simplePosMode: prefs.getBool(_kSimplePosMode) ?? false,
     );
   }
 
@@ -244,6 +246,7 @@ class SettingsService {
       _kLastDriveBackupAt,
       settings.lastGoogleDriveBackupAt,
     );
+    await prefs.setBool(_kSimplePosMode, settings.simplePosMode);
 
     if (settings.companyLogoPath != null) {
       await prefs.setString(_kCompanyLogo, settings.companyLogoPath!);

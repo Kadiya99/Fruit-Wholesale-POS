@@ -2,6 +2,8 @@ package com.fruitpos.fruit_wholesale_pos
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
@@ -22,6 +24,9 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import androidx.core.app.ActivityCompat
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -40,6 +45,9 @@ class MainActivity : FlutterActivity() {
         private const val UPDATER_CHANNEL = "com.fruitpos/app_updater"
         private const val ACTION_USB_PERMISSION = "com.fruitpos.fruit_wholesale_pos.USB_PERMISSION"
         private const val REQ_BT_CONNECT = 4102
+        private const val REQ_NOTIF_PERM = 4109
+        private const val BILL_CHANNEL_ID = "pos_bills"
+        private const val LICENSE_CHANNEL_ID = "pos_license_alerts"
         private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
     }
 
@@ -51,6 +59,8 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        createPosNotificationChannels()
+        requestPostNotificationsIfNeeded()
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -126,6 +136,18 @@ class MainActivity : FlutterActivity() {
                             result.success(computeAppSha1())
                         } catch (e: Exception) {
                             result.error("SHA1_ERROR", e.message, null)
+                        }
+                    }
+                    "showNotification" -> {
+                        val title = call.argument<String>("title") ?: "Fruit Wholesale POS"
+                        val body = call.argument<String>("body") ?: ""
+                        val id = call.argument<Int>("id") ?: 2001
+                        val channel = call.argument<String>("channel") ?: "bills"
+                        try {
+                            showPosNotification(title, body, id, channel)
+                            result.success(true)
+                        } catch (_: Exception) {
+                            result.success(false)
                         }
                     }
                     else -> result.notImplemented()
@@ -577,5 +599,85 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }
+    }
+
+    private fun createPosNotificationChannels() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val billChannel = NotificationChannel(
+                BILL_CHANNEL_ID,
+                "Bill Releases",
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply {
+                description = "Notifications when a new POS bill is released."
+            }
+            val licenseChannel = NotificationChannel(
+                LICENSE_CHANNEL_ID,
+                "License Expiry Reminders",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Reminders when your Full Access license is expiring within 3 days."
+            }
+            nm.createNotificationChannel(billChannel)
+            nm.createNotificationChannel(licenseChannel)
+        }
+    }
+
+    private fun requestPostNotificationsIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(
+                    this,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) != PackageManager.PERMISSION_GRANTED
+            ) {
+                ActivityCompat.requestPermissions(
+                    this,
+                    arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                    REQ_NOTIF_PERM
+                )
+            }
+        }
+    }
+
+    private fun showPosNotification(title: String, body: String, id: Int, channelKey: String) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        val channelId = if (channelKey == "license") LICENSE_CHANNEL_ID else BILL_CHANNEL_ID
+        val priority = if (channelKey == "license") {
+            NotificationCompat.PRIORITY_HIGH
+        } else {
+            NotificationCompat.PRIORITY_DEFAULT
+        }
+        val smallIcon = if (channelKey == "license") {
+            android.R.drawable.ic_dialog_alert
+        } else {
+            android.R.drawable.ic_dialog_info
+        }
+        val launchIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val piFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        } else {
+            PendingIntent.FLAG_UPDATE_CURRENT
+        }
+        val pendingIntent = PendingIntent.getActivity(this, id, launchIntent, piFlags)
+        val notification = NotificationCompat.Builder(this, channelId)
+            .setSmallIcon(smallIcon)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(priority)
+            .setAutoCancel(true)
+            .setContentIntent(pendingIntent)
+            .build()
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.notify(id, notification)
     }
 }

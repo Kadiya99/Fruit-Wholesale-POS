@@ -122,6 +122,37 @@ class _ReportsScreenState extends State<ReportsScreen>
     );
   }
 
+  Future<void> _openSaleReceiptPreview(Sale sale) async {
+    final state = context.read<AppState>();
+    final s = state.strings;
+    final customerCopy = await ReceiptRenderer.renderSaleReceipt(
+      sale: sale,
+      settings: state.settings,
+      strings: s,
+      isShopCopy: false,
+    );
+    if (!mounted) return;
+    await ReceiptPreviewDialog.show(
+      context,
+      rendered: customerCopy,
+      title: sale.isCheque ? '${sale.invoiceNo} — ${s.customerCopy}' : sale.invoiceNo,
+    );
+    if (sale.isCheque && mounted) {
+      final shopCopy = await ReceiptRenderer.renderSaleReceipt(
+        sale: sale,
+        settings: state.settings,
+        strings: s,
+        isShopCopy: true,
+      );
+      if (!mounted) return;
+      await ReceiptPreviewDialog.show(
+        context,
+        rendered: shopCopy,
+        title: '${sale.invoiceNo} — ${s.shopCopy}',
+      );
+    }
+  }
+
   Future<void> _openDailyMetricHistory(_DailyMetricKind kind) async {
     final state = context.read<AppState>();
     final s = state.strings;
@@ -152,23 +183,18 @@ class _ReportsScreenState extends State<ReportsScreen>
               subtitle: Text(
                 '${_timeFmt.format(sale.createdAt)} • ${sale.paymentMode.dbValue.toUpperCase()}${sale.discount > 0 ? ' • ${s.discount}: -${_money.format(sale.discount)}' : ''}',
               ),
-              trailing: Text(
-                '${s.currency} ${_money.format(sale.totalAmount)}',
-                style: const TextStyle(fontWeight: FontWeight.bold),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '${s.currency} ${_money.format(sale.totalAmount)}',
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(width: 4),
+                  const Icon(Icons.print_outlined, size: 18),
+                ],
               ),
-              onTap: () async {
-                final rendered = await ReceiptRenderer.renderSaleReceipt(
-                  sale: sale,
-                  settings: state.settings,
-                  strings: s,
-                );
-                if (!mounted) return;
-                await ReceiptPreviewDialog.show(
-                  context,
-                  rendered: rendered,
-                  title: sale.invoiceNo,
-                );
-              },
+              onTap: () => _openSaleReceiptPreview(sale),
             ),
           ));
         }
@@ -200,13 +226,21 @@ class _ReportsScreenState extends State<ReportsScreen>
               subtitle: Text(
                 '${_timeFmt.format(sale.createdAt)} • ${sale.paymentMode.dbValue.toUpperCase()}',
               ),
-              trailing: Text(
-                '${s.currency} ${_money.format(sale.paidAmount)}',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  color: Colors.green.shade700,
-                ),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '${s.currency} ${_money.format(sale.paidAmount)}',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: Colors.green.shade700,
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  const Icon(Icons.print_outlined, size: 18),
+                ],
               ),
+              onTap: () => _openSaleReceiptPreview(sale),
             ),
           ));
         }
@@ -236,13 +270,21 @@ class _ReportsScreenState extends State<ReportsScreen>
               subtitle: Text(
                 '${_timeFmt.format(sale.createdAt)} • BANK',
               ),
-              trailing: Text(
-                '${s.currency} ${_money.format(sale.paidAmount)}',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  color: Colors.blue.shade700,
-                ),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '${s.currency} ${_money.format(sale.paidAmount)}',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: Colors.blue.shade700,
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  const Icon(Icons.print_outlined, size: 18),
+                ],
               ),
+              onTap: () => _openSaleReceiptPreview(sale),
             ),
           ));
         }
@@ -298,13 +340,21 @@ class _ReportsScreenState extends State<ReportsScreen>
                 subtitle: Text(
                   '${_timeFmt.format(sale.createdAt)} • ${s.t("මුදල් ණය", "Cash Credit")} • ${s.t("ඉතිරි", "Open")}: ${s.currency} ${_money.format(sale.remainingBalance)}',
                 ),
-                trailing: Text(
-                  '${s.currency} ${_money.format(sale.balanceAmount)}',
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    color: Colors.orange.shade800,
-                  ),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '${s.currency} ${_money.format(sale.balanceAmount)}',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color: Colors.orange.shade800,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    const Icon(Icons.print_outlined, size: 18),
+                  ],
                 ),
+                onTap: () => _openSaleReceiptPreview(sale),
               ),
             ));
           }
@@ -350,13 +400,21 @@ class _ReportsScreenState extends State<ReportsScreen>
                 subtitle: Text(
                   '${_timeFmt.format(sale.createdAt)} • ${s.t("චෙක්පත්", "Cheque")}${sale.chequeNo.isNotEmpty ? ' (${sale.chequeNo})' : ''} • ${s.t("ඉතිරි", "Open")}: ${s.currency} ${_money.format(sale.remainingBalance)}',
                 ),
-                trailing: Text(
-                  '${s.currency} ${_money.format(sale.balanceAmount)}',
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    color: Colors.deepPurple.shade700,
-                  ),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '${s.currency} ${_money.format(sale.balanceAmount)}',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color: Colors.deepPurple.shade700,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    const Icon(Icons.print_outlined, size: 18),
+                  ],
                 ),
+                onTap: () => _openSaleReceiptPreview(sale),
               ),
             ));
           }
@@ -388,13 +446,21 @@ class _ReportsScreenState extends State<ReportsScreen>
               subtitle: Text(
                 '${_timeFmt.format(sale.createdAt)} • ${s.t("ඉතිරි", "Open")}: ${s.currency} ${_money.format(sale.remainingBalance)}',
               ),
-              trailing: Text(
-                '${s.currency} ${_money.format(sale.balanceAmount)}',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  color: Colors.orange.shade800,
-                ),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '${s.currency} ${_money.format(sale.balanceAmount)}',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: Colors.orange.shade800,
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  const Icon(Icons.print_outlined, size: 18),
+                ],
               ),
+              onTap: () => _openSaleReceiptPreview(sale),
             ),
           ));
         }
@@ -431,13 +497,21 @@ class _ReportsScreenState extends State<ReportsScreen>
               subtitle: Text(
                 '${_timeFmt.format(sale.createdAt)} • ${s.t("චෙක්පත්", "Cheque")}$chqInfo • ${s.t("ඉතිරි", "Open")}: ${s.currency} ${_money.format(sale.remainingBalance)}',
               ),
-              trailing: Text(
-                '${s.currency} ${_money.format(sale.balanceAmount)}',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  color: Colors.deepPurple.shade700,
-                ),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '${s.currency} ${_money.format(sale.balanceAmount)}',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: Colors.deepPurple.shade700,
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  const Icon(Icons.print_outlined, size: 18),
+                ],
               ),
+              onTap: () => _openSaleReceiptPreview(sale),
             ),
           ));
         }
@@ -465,13 +539,34 @@ class _ReportsScreenState extends State<ReportsScreen>
               subtitle: Text(
                 '${_timeFmt.format(cp.paidAt)}${cp.notes.isNotEmpty ? ' • ${cp.notes}' : ''}',
               ),
-              trailing: Text(
-                '${s.currency} ${_money.format(cp.amount)}',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  color: Colors.indigo.shade700,
-                ),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '${s.currency} ${_money.format(cp.amount)}',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: Colors.indigo.shade700,
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  const Icon(Icons.print_outlined, size: 18),
+                ],
               ),
+              onTap: () async {
+                final rendered =
+                    await ReceiptRenderer.renderCreditPaymentReceipt(
+                  payment: cp,
+                  settings: state.settings,
+                  strings: s,
+                );
+                if (!mounted) return;
+                await ReceiptPreviewDialog.show(
+                  context,
+                  rendered: rendered,
+                  title: cp.receiptNo,
+                );
+              },
             ),
           ));
         }
@@ -503,13 +598,33 @@ class _ReportsScreenState extends State<ReportsScreen>
               subtitle: Text(
                 '${r.invoiceNo} • ${r.customerName} • ${_timeFmt.format(r.createdAt)}',
               ),
-              trailing: Text(
-                '${s.currency} ${_money.format(r.returnAmount)}',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  color: Colors.red.shade700,
-                ),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '${s.currency} ${_money.format(r.returnAmount)}',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: Colors.red.shade700,
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  const Icon(Icons.print_outlined, size: 18),
+                ],
               ),
+              onTap: () async {
+                final rendered = await ReceiptRenderer.renderReturnReceipt(
+                  saleReturn: r,
+                  settings: state.settings,
+                  strings: s,
+                );
+                if (!mounted) return;
+                await ReceiptPreviewDialog.show(
+                  context,
+                  rendered: rendered,
+                  title: r.returnNo,
+                );
+              },
             ),
           ));
         }
@@ -537,10 +652,31 @@ class _ReportsScreenState extends State<ReportsScreen>
               subtitle: Text(
                 '${_timeFmt.format(lp.paidAt)}${lp.notes.isNotEmpty ? ' • ${lp.notes}' : ''}',
               ),
-              trailing: Text(
-                '${s.currency} ${_money.format(lp.amount)}',
-                style: const TextStyle(fontWeight: FontWeight.bold),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '${s.currency} ${_money.format(lp.amount)}',
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(width: 4),
+                  const Icon(Icons.print_outlined, size: 18),
+                ],
               ),
+              onTap: () async {
+                final rendered =
+                    await ReceiptRenderer.renderLaborPaymentReceipt(
+                  payment: lp,
+                  settings: state.settings,
+                  strings: s,
+                );
+                if (!mounted) return;
+                await ReceiptPreviewDialog.show(
+                  context,
+                  rendered: rendered,
+                  title: lp.voucherNo,
+                );
+              },
             ),
           ));
         }

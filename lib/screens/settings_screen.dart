@@ -2273,16 +2273,41 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                   ),
                   const Divider(height: 24),
-                  _ImageAssetPickerTile(
-                    title: s.thermalHeaderImage,
-                    imagePath: settings.thermalHeaderPath,
-                    uploadLabel: s.uploadImage,
-                    removeLabel: s.removeImage,
-                    onPick: () => _pickLogo(isThermalHeader: true),
-                    onRemove: () => state.updateSettings(
-                      settings.copyWith(clearThermalHeader: true),
+                  if (!isFull)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.lock_outline,
+                          color: Colors.amber.shade900),
+                      title: Text(
+                        s.thermalHeaderImage,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      subtitle: Text(
+                        s.t(
+                          'තාප මුද්‍රණ ශීර්ෂ පින්තූරය Full Access සඳහා පමණි (බෙදාගන්නා බිල් සඳහා ආයතන ලාංඡනය භාවිතා වේ).',
+                          'Thermal Print Header Image is Full Access only (Company Logo is used when sharing bills).',
+                        ),
+                      ),
+                      trailing: OutlinedButton(
+                        onPressed: () => showFullAccessRequiredDialog(
+                          context,
+                          featureName: s.thermalHeaderImage,
+                        ),
+                        child: Text(s.fullAccessMode),
+                      ),
+                    )
+                  else
+                    _ImageAssetPickerTile(
+                      title:
+                          '${s.thermalHeaderImage} (${s.t("මුද්‍රණය සඳහා පමණි", "Print Only")})',
+                      imagePath: settings.thermalHeaderPath,
+                      uploadLabel: s.uploadImage,
+                      removeLabel: s.removeImage,
+                      onPick: () => _pickLogo(isThermalHeader: true),
+                      onRemove: () => state.updateSettings(
+                        settings.copyWith(clearThermalHeader: true),
+                      ),
                     ),
-                  ),
                   const SizedBox(height: 12),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -3179,8 +3204,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
           const SizedBox(height: 12),
 
-          // Clear Shop Sales History (Requires POS License Admin Authorization)
-          Card(
+          // Clear Shop Sales History (Full Access Only + POS License Admin Authorization)
+          if (!isFull)
+            LockedFeatureCard(
+              title: s.t('ආයතන අලෙවි ඉතිහාසය මැකීම (Clear Shop History)',
+                  'Clear Shop Sales History'),
+              icon: Icons.delete_sweep_outlined,
+            )
+          else
+            Card(
             color: Colors.red.withValues(alpha: 0.05),
             child: Padding(
               padding: const EdgeInsets.all(14),
@@ -3316,7 +3348,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const SizedBox(height: 16),
           Center(
             child: Text(
-              '${s.appTitle} • v1.2.1',
+              '${s.appTitle} • v1.2.2',
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ),

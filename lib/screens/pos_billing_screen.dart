@@ -33,8 +33,8 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
   bool _isCheque = false;
   bool _includePrevBalance = false;
 
-  /// When a Boxes batch is selected: `true` = price per Box, `false` = price per KG
-  bool _priceByBox = true;
+  /// When a Boxes batch is selected: `false` = price per KG (default), `true` = price per Box
+  bool _priceByBox = false;
 
   final _boxesCtrl = TextEditingController();
   final _weightCtrl = TextEditingController();
@@ -697,16 +697,19 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
     );
 
     if (created != null && mounted) {
-      final rendered = await ReceiptRenderer.renderLaborPaymentReceipt(
-        payment: created,
-        settings: state.settings,
-        strings: s,
-      );
-      if (!mounted) return;
-      await ReceiptPreviewDialog.show(
-        context,
-        rendered: rendered,
-        title: created.voucherNo,
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            s.t(
+              'ගෙවීම සුරකින ලදී (${created.voucherNo}). මුද්‍රණය කිරීමට ඉතිහාසය විවෘත කරන්න.',
+              'Payment saved (${created.voucherNo}). Open History to print.',
+            ),
+          ),
+          action: SnackBarAction(
+            label: s.history,
+            onPressed: _openLaborHistorySheet,
+          ),
+        ),
       );
     }
   }
@@ -1104,6 +1107,650 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
     );
   }
 
+  Future<void> _openSimpleBatchPickerPopup(
+    Map<String, List<FruitBatch>> vendorGroups,
+  ) async {
+    final state = context.read<AppState>();
+    final s = state.strings;
+    final lang = state.settings.language;
+    if (vendorGroups.isEmpty) {
+      _showSnack(
+        s.t('සක්‍රීය තොග නොමැත. පළමුව වෙන්ඩර් කොටසින් Stock In එක් කරන්න.',
+            'No available stock batches. Add Stock In from Vendors first.'),
+        isError: true,
+      );
+      return;
+    }
+
+    String? chosenVendor = _selectedVendorSource;
+    if (chosenVendor != null && !vendorGroups.containsKey(chosenVendor)) {
+      chosenVendor = null;
+    }
+
+    final picked = await showDialog<FruitBatch>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) {
+          final vBatches = chosenVendor != null
+              ? (vendorGroups[chosenVendor!] ?? const <FruitBatch>[])
+              : const <FruitBatch>[];
+          return AlertDialog(
+            title: Row(
+              children: [
+                if (chosenVendor != null)
+                  IconButton(
+                    icon: const Icon(Icons.arrow_back),
+                    onPressed: () => setDlgState(() => chosenVendor = null),
+                  ),
+                Expanded(
+                  child: Text(
+                    chosenVendor == null
+                        ? s.t('වෙන්ඩර් තෝරන්න', 'Select Vendor')
+                        : '$chosenVendor — ${s.t("පළතුරු වර්ගය තෝරන්න", "Select Fruit Type")}',
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.close),
+                  onPressed: () => Navigator.pop(ctx),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: double.maxFinite,
+              child: SingleChildScrollView(
+                child: chosenVendor == null
+                    ? Wrap(
+                        spacing: 10,
+                        runSpacing: 10,
+                        children: vendorGroups.entries.map((entry) {
+                          final vendorLabel = entry.key;
+                          final list = entry.value;
+                          final singleFruit = list.length == 1
+                              ? FruitCatalogItem.resolveForLanguage(
+                                  list.first.fruitName,
+                                  lang,
+                                )
+                              : null;
+                          return InkWell(
+                            borderRadius: BorderRadius.circular(14),
+                            onTap: () {
+                              if (list.length == 1) {
+                                Navigator.pop(ctx, list.first);
+                              } else {
+                                setDlgState(() => chosenVendor = vendorLabel);
+                              }
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 12,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Theme.of(ctx)
+                                    .colorScheme
+                                    .primaryContainer
+                                    .withValues(alpha: 0.45),
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: Theme.of(ctx)
+                                      .colorScheme
+                                      .primary
+                                      .withValues(alpha: 0.4),
+                                ),
+                              ),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.storefront_outlined,
+                                        size: 18,
+                                        color:
+                                            Theme.of(ctx).colorScheme.primary,
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        vendorLabel,
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 15,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    singleFruit ??
+                                        '${list.length} ${s.t("තොග වර්ග", "stock types")}',
+                                    style: Theme.of(ctx).textTheme.bodySmall,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                      )
+                    : Wrap(
+                        spacing: 10,
+                        runSpacing: 10,
+                        children: vBatches.map((b) {
+                          final fruitLabel =
+                              FruitCatalogItem.resolveForLanguage(
+                            b.fruitName,
+                            lang,
+                          );
+                          final remLabel = b.isBoxes
+                              ? '${b.remainingCrates - _alreadyInCartBoxes(b.id!)} ${s.unitBoxes}'
+                              : '${(b.remainingWeightKg - _alreadyInCartWeight(b.id!)).toStringAsFixed(1)} Kg';
+                          return InkWell(
+                            borderRadius: BorderRadius.circular(14),
+                            onTap: () => Navigator.pop(ctx, b),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 12,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Theme.of(ctx)
+                                    .colorScheme
+                                    .secondaryContainer
+                                    .withValues(alpha: 0.5),
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: Theme.of(ctx).colorScheme.primary,
+                                ),
+                              ),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    fruitLabel,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 15,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    '${b.batchCode} • $remLabel',
+                                    style: Theme.of(ctx).textTheme.bodySmall,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+
+    if (picked != null && mounted) {
+      setState(() {
+        _selectedVendorSource = picked.sourceDisplayName;
+        _selectedBatch = picked;
+        _boxesCtrl.clear();
+        _weightCtrl.clear();
+        _priceCtrl.clear();
+        _priceByBox = false; // Default to KG in Simple Mode
+      });
+    }
+  }
+
+  Future<void> _openAdditionalChargesPopup() async {
+    final state = context.read<AppState>();
+    final s = state.strings;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) => AlertDialog(
+          title: Row(
+            children: [
+              const Icon(Icons.tune_outlined),
+              const SizedBox(width: 8),
+              Expanded(child: Text(s.additionalCharges)),
+            ],
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (state.isFullAccess) ...[
+                  TextField(
+                    controller: _laborCtrl,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    decoration: InputDecoration(
+                      labelText: s.laborFee,
+                      prefixText: '${s.currency} ',
+                      border: const OutlineInputBorder(),
+                    ),
+                    onChanged: (_) {
+                      setDlgState(() {});
+                      setState(() {});
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _transportCtrl,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    decoration: InputDecoration(
+                      labelText: s.transportFee,
+                      prefixText: '${s.currency} ',
+                      border: const OutlineInputBorder(),
+                    ),
+                    onChanged: (_) {
+                      setDlgState(() {});
+                      setState(() {});
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                TextField(
+                  controller: _discountCtrl,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  decoration: InputDecoration(
+                    labelText: s.discount,
+                    prefixText: '${s.currency} ',
+                    border: const OutlineInputBorder(),
+                  ),
+                  onChanged: (_) {
+                    setDlgState(() {});
+                    setState(() {});
+                  },
+                ),
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: Theme.of(ctx)
+                        .colorScheme
+                        .primaryContainer
+                        .withValues(alpha: 0.4),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        s.rcGrandTotal,
+                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                      Text(
+                        '${s.currency} ${_money.format(_grandTotal)}',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 16,
+                          color: Theme.of(ctx).colorScheme.primary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                _laborCtrl.clear();
+                _transportCtrl.clear();
+                _discountCtrl.clear();
+                setState(() {});
+                Navigator.pop(ctx);
+              },
+              child: Text(s.t('මකන්න', 'Clear')),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: Text(s.confirm),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openPayNowPopup() async {
+    final state = context.read<AppState>();
+    final s = state.strings;
+    if (_cart.isEmpty) {
+      _showSnack(
+        s.t('බිලට අයිතම එක් කරන්න', 'Add at least one item to the bill first'),
+        isError: true,
+      );
+      return;
+    }
+
+    final action = await showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) {
+          final grandTotal = _grandTotal;
+          final double balanceDue;
+          if (_paymentMode == PaymentMode.cash ||
+              _paymentMode == PaymentMode.bank) {
+            balanceDue = 0.0;
+          } else if (_paymentMode == PaymentMode.credit) {
+            balanceDue = grandTotal;
+          } else {
+            final p = double.tryParse(_paidCtrl.text.trim()) ?? 0.0;
+            balanceDue = (grandTotal - p).clamp(0.0, grandTotal);
+          }
+
+          Widget modeTile(
+            PaymentMode mode,
+            String label,
+            IconData icon, {
+            bool locked = false,
+          }) {
+            final selected = _paymentMode == mode;
+            return InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: () {
+                if (locked) {
+                  showFullAccessRequiredDialog(
+                    ctx,
+                    featureName: s.bankPayment,
+                  );
+                  return;
+                }
+                setDlgState(() {
+                  _paymentMode = mode;
+                  if (mode != PaymentMode.credit) _isCheque = false;
+                });
+                setState(() {});
+              },
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 140),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
+                decoration: BoxDecoration(
+                  color: selected
+                      ? Theme.of(ctx).colorScheme.primary
+                      : Theme.of(ctx).colorScheme.surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: selected
+                        ? Theme.of(ctx).colorScheme.primary
+                        : Theme.of(ctx).colorScheme.outlineVariant,
+                    width: selected ? 2 : 1,
+                  ),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      locked ? Icons.lock_outline : icon,
+                      color: selected
+                          ? Colors.white
+                          : Theme.of(ctx).colorScheme.primary,
+                      size: 24,
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      locked ? '$label (Pro)' : label,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13.5,
+                        color: selected ? Colors.white : null,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }
+
+          return AlertDialog(
+            title: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(s.t('දැන් ගෙවන්න (Pay Now)', 'Pay Now')),
+                Text(
+                  '${s.currency} ${_money.format(grandTotal)}',
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 17,
+                    color: Theme.of(ctx).colorScheme.primary,
+                  ),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: double.maxFinite,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // 4 Payment Mode Tiles (2x2 Grid)
+                    Text(
+                      s.paymentMode,
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: modeTile(
+                            PaymentMode.cash,
+                            s.t('මුදල් (Cash)', 'Cash'),
+                            Icons.payments_outlined,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: modeTile(
+                            PaymentMode.bank,
+                            s.t('බැංකු (Bank)', 'Bank'),
+                            Icons.account_balance_outlined,
+                            locked: !state.isFullAccess,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: modeTile(
+                            PaymentMode.credit,
+                            s.t('ණය (Credit)', 'Credit'),
+                            Icons.credit_score_outlined,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: modeTile(
+                            PaymentMode.partial,
+                            s.t('අර්ධ (Partial)', 'Partial'),
+                            Icons.pie_chart_outline,
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (_paymentMode == PaymentMode.credit) ...[
+                      const SizedBox(height: 10),
+                      SwitchListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        secondary: Icon(
+                          state.isFullAccess
+                              ? Icons.request_quote_outlined
+                              : Icons.lock_outline,
+                        ),
+                        title: Text(
+                          state.isFullAccess
+                              ? s.chequePayment
+                              : '${s.chequePayment} (Pro)',
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        value: state.isFullAccess && _isCheque,
+                        onChanged: (v) {
+                          if (!state.isFullAccess) {
+                            showFullAccessRequiredDialog(
+                              ctx,
+                              featureName: s.chequePayment,
+                            );
+                            return;
+                          }
+                          setDlgState(() => _isCheque = v);
+                          setState(() {});
+                        },
+                      ),
+                      if (state.isFullAccess && _isCheque)
+                        TextField(
+                          controller: _chequeNoCtrl,
+                          decoration: InputDecoration(
+                            labelText: s.chequeNoLabel,
+                            border: const OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                    ],
+                    const SizedBox(height: 12),
+
+                    // Select Customer
+                    InkWell(
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: () async {
+                        final (cancelled, picked) =
+                            await _showCustomerSearchPicker(
+                          allowWalkIn: true,
+                          allowQuickAdd: true,
+                        );
+                        if (!cancelled && mounted) {
+                          setDlgState(() {
+                            _selectedCustomer = picked;
+                            if (picked != null) _tempCustomerName = null;
+                            if (picked == null ||
+                                picked.outstandingBalance <= 0.001) {
+                              _includePrevBalance = false;
+                            }
+                          });
+                          setState(() {});
+                        }
+                      },
+                      child: InputDecorator(
+                        decoration: InputDecoration(
+                          labelText: s.selectCustomer,
+                          border: const OutlineInputBorder(),
+                          prefixIcon: const Icon(Icons.person_search_outlined),
+                          suffixIcon: const Icon(Icons.arrow_drop_down),
+                        ),
+                        child: Text(
+                          _selectedCustomer != null
+                              ? '${_selectedCustomer!.displayLabel} (${s.currency} ${_money.format(_selectedCustomer!.outstandingBalance)})'
+                              : (_tempCustomerName != null &&
+                                      _tempCustomerName!.trim().isNotEmpty)
+                                  ? '[TEMP] ${_tempCustomerName!}'
+                                  : s.walkInCustomer,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
+                    if (_selectedCustomer != null &&
+                        _selectedCustomer!.outstandingBalance > 0.001) ...[
+                      const SizedBox(height: 6),
+                      CheckboxListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(s.includePrevCreditOnBill),
+                        value: _includePrevBalance,
+                        onChanged: (v) {
+                          setDlgState(() => _includePrevBalance = v ?? false);
+                          setState(() {});
+                        },
+                      ),
+                    ],
+                    if (_paymentMode == PaymentMode.partial) ...[
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: _paidCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true),
+                        decoration: InputDecoration(
+                          labelText: s.paidAmount,
+                          prefixText: '${s.currency} ',
+                          border: const OutlineInputBorder(),
+                        ),
+                        onChanged: (_) {
+                          setDlgState(() {});
+                          setState(() {});
+                        },
+                      ),
+                    ],
+                    if (balanceDue > 0) ...[
+                      const SizedBox(height: 8),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(s.balanceDue,
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w600)),
+                          Text(
+                            '${s.currency} ${_money.format(balanceDue)}',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              color: Colors.orange.shade800,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: _notesCtrl,
+                      decoration: InputDecoration(
+                        labelText: s.notes,
+                        border: const OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: Text(s.cancel),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => Navigator.pop(ctx, 'preview'),
+                icon: const Icon(Icons.receipt_long, size: 18),
+                label: Text(s.completeBill),
+              ),
+              FilledButton.icon(
+                onPressed: () => Navigator.pop(ctx, 'print'),
+                icon: const Icon(Icons.print, size: 18),
+                label: Text(s.completeAndPrint),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    if (action == 'preview') {
+      await _submitSale(printDirectly: false);
+    } else if (action == 'print') {
+      await _submitSale(printDirectly: true);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
@@ -1167,10 +1814,33 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
         (_selectedCustomer!.outstandingBalance + balanceDue) >
             _selectedCustomer!.creditLimit;
 
+    final isSimpleMode = state.settings.simplePosMode;
+
     return Scaffold(
       appBar: AppBar(
         title: Text(s.posTitle),
         actions: [
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: ActionChip(
+              avatar: Icon(
+                isSimpleMode ? Icons.bolt : Icons.view_agenda_outlined,
+                size: 16,
+              ),
+              label: Text(
+                isSimpleMode
+                    ? s.t('සරල', 'Simple')
+                    : s.t('සාමාන්‍ය', 'Classic'),
+                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+              ),
+              onPressed: () {
+                setState(() => _priceByBox = false);
+                state.updateSettings(
+                  state.settings.copyWith(simplePosMode: !isSimpleMode),
+                );
+              },
+            ),
+          ),
           TextButton.icon(
             onPressed: () {
               Navigator.push(
@@ -1181,11 +1851,370 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
               );
             },
             icon: const Icon(Icons.note_add_outlined, size: 18),
-            label: Text(s.t('තොග රහිත බිල', 'Non-Stock')),
+            label: Text(s.t('තොග රහිත', 'Non-Stock')),
           ),
         ],
       ),
-      body: ListView(
+      body: isSimpleMode
+          ? ListView(
+              padding: const EdgeInsets.all(14),
+              children: [
+                if (state.isFullAccess) ...[
+                  Row(
+                    children: [
+                      Expanded(
+                        child: FilledButton.tonalIcon(
+                          onPressed: _openLaborPaymentDialog,
+                          icon: const Icon(Icons.engineering_outlined),
+                          label: Text(s.laborPayment),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: FilledButton.tonalIcon(
+                          onPressed: _openExtraCreditPaidFlow,
+                          icon: const Icon(Icons.payments_outlined),
+                          label: Text(s.settleCredit),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                // Simple Mode: Batch Picker Popup Button + Price By (Default KG) + Qty/Price
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        InkWell(
+                          borderRadius: BorderRadius.circular(12),
+                          onTap: () =>
+                              _openSimpleBatchPickerPopup(vendorGroups),
+                          child: Container(
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .primaryContainer
+                                  .withValues(alpha: 0.45),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: Theme.of(context).colorScheme.primary,
+                                width: 1.5,
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.inventory_2_outlined,
+                                  color: Theme.of(context).colorScheme.primary,
+                                  size: 28,
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        _selectedBatch == null
+                                            ? s.t('තොගය තෝරන්න (Select Batch)',
+                                                'Tap to Select Batch (Vendor → Fruit)')
+                                            : FruitCatalogItem
+                                                .resolveForLanguage(
+                                                _selectedBatch!.fruitName,
+                                                lang,
+                                              ),
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 16,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        _selectedBatch == null
+                                            ? '${vendorGroups.length} ${s.t("වෙන්ඩර්වරුන් සක්‍රීයයි", "vendors with active stock")}'
+                                            : '${_selectedBatch!.vendorDisplayName} • ${_selectedBatch!.batchCode} • ${isBoxesBatch ? '${_selectedBatch!.remainingCrates - _alreadyInCartBoxes(_selectedBatch!.id!)} ${s.unitBoxes}' : '${(_selectedBatch!.remainingWeightKg - _alreadyInCartWeight(_selectedBatch!.id!)).toStringAsFixed(1)} Kg'}',
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .bodySmall,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const Icon(Icons.chevron_right),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        // Price By selector (Default KG!)
+                        Text(
+                          s.priceBasis,
+                          style: Theme.of(context).textTheme.labelMedium,
+                        ),
+                        const SizedBox(height: 6),
+                        SegmentedButton<bool>(
+                          segments: [
+                            ButtonSegment(
+                              value: false,
+                              label: Text(s.priceByKg),
+                              icon: const Icon(Icons.scale_outlined, size: 18),
+                            ),
+                            ButtonSegment(
+                              value: true,
+                              enabled: isBoxesBatch,
+                              label: Text(s.priceByBox),
+                              icon: const Icon(Icons.inventory_2_outlined,
+                                  size: 18),
+                            ),
+                          ],
+                          selected: {isBoxesBatch ? _priceByBox : false},
+                          onSelectionChanged: (sel) {
+                            if (!isBoxesBatch && sel.first) return;
+                            setState(() => _priceByBox = sel.first);
+                          },
+                        ),
+                        const SizedBox(height: 12),
+                        if (isBoxesBatch) ...[
+                          Row(
+                            children: [
+                              Expanded(
+                                child: TextField(
+                                  controller: _boxesCtrl,
+                                  keyboardType: TextInputType.number,
+                                  decoration: InputDecoration(
+                                    labelText: s.boxesQtyLabel,
+                                    border: const OutlineInputBorder(),
+                                  ),
+                                  onChanged: (_) => setState(() {}),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: TextField(
+                                  controller: _weightCtrl,
+                                  keyboardType:
+                                      const TextInputType.numberWithOptions(
+                                          decimal: true),
+                                  decoration: InputDecoration(
+                                    labelText: _priceByBox
+                                        ? s.optionalWeightKg
+                                        : s.weightKg,
+                                    border: const OutlineInputBorder(),
+                                  ),
+                                  onChanged: (_) => setState(() {}),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          TextField(
+                            controller: _priceCtrl,
+                            keyboardType: const TextInputType.numberWithOptions(
+                                decimal: true),
+                            decoration: InputDecoration(
+                              labelText:
+                                  _priceByBox ? s.pricePerBox : s.unitPrice,
+                              border: const OutlineInputBorder(),
+                            ),
+                            onChanged: (_) => setState(() {}),
+                          ),
+                        ] else ...[
+                          Row(
+                            children: [
+                              Expanded(
+                                child: TextField(
+                                  controller: _weightCtrl,
+                                  keyboardType:
+                                      const TextInputType.numberWithOptions(
+                                          decimal: true),
+                                  decoration: InputDecoration(
+                                    labelText: s.weightKg,
+                                    border: const OutlineInputBorder(),
+                                  ),
+                                  onChanged: (_) => setState(() {}),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: TextField(
+                                  controller: _priceCtrl,
+                                  keyboardType:
+                                      const TextInputType.numberWithOptions(
+                                          decimal: true),
+                                  decoration: InputDecoration(
+                                    labelText: s.unitPrice,
+                                    border: const OutlineInputBorder(),
+                                  ),
+                                  onChanged: (_) => setState(() {}),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                        const SizedBox(height: 10),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              '${s.total}: ${s.currency} ${_money.format(liveTotal)}',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 16,
+                              ),
+                            ),
+                            FilledButton.icon(
+                              onPressed:
+                                  batches.isEmpty ? null : _addItemToCart,
+                              icon: const Icon(Icons.add_shopping_cart),
+                              label: Text(s.addToBill),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+
+                // Cart Items Card
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              '${s.billItems} (${_cart.length})',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .titleMedium
+                                  ?.copyWith(fontWeight: FontWeight.bold),
+                            ),
+                            Text(
+                              '${s.currency} ${_money.format(_cartItemsSubtotal)}',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .titleLarge
+                                  ?.copyWith(
+                                    fontWeight: FontWeight.bold,
+                                    color:
+                                        Theme.of(context).colorScheme.primary,
+                                  ),
+                            ),
+                          ],
+                        ),
+                        const Divider(),
+                        if (_cart.isEmpty)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 14),
+                            child: Center(
+                              child: Text(
+                                s.t('බිලට අයිතම කිසිවක් එක් කර නැත',
+                                    'No items added yet'),
+                                style: TextStyle(color: Colors.grey.shade600),
+                              ),
+                            ),
+                          )
+                        else
+                          ...List.generate(_cart.length, (idx) {
+                            final item = _cart[idx];
+                            final fruitLabel =
+                                FruitCatalogItem.resolveForLanguage(
+                                    item.fruitName, lang);
+                            final qtyParts = <String>[];
+                            if (item.crates > 0) {
+                              qtyParts.add('${item.crates} ${s.unitBoxes}');
+                            }
+                            if (item.weightKg > 0.001) {
+                              qtyParts
+                                  .add('${item.weightKg.toStringAsFixed(2)} Kg');
+                            }
+                            final rateUnit = item.pricedByBox ? '/Box' : '/Kg';
+                            return ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              title: Text(fruitLabel,
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w600)),
+                              subtitle: Text(
+                                '${item.batchCode} (${item.vendorName})\n${qtyParts.join(' • ')} × ${s.currency} ${item.unitPrice.toStringAsFixed(2)}$rateUnit',
+                              ),
+                              isThreeLine: true,
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    '${s.currency} ${_money.format(item.lineTotal)}',
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.bold),
+                                  ),
+                                  IconButton(
+                                    icon: const Icon(Icons.delete_outline,
+                                        color: Colors.red),
+                                    onPressed: () =>
+                                        setState(() => _cart.removeAt(idx)),
+                                  ),
+                                ],
+                              ),
+                            );
+                          }),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+
+                // Simple Mode Checkout Actions: Additional Charges Popup + Pay Now Popup
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                        ),
+                        onPressed: _openAdditionalChargesPopup,
+                        icon: const Icon(Icons.tune_outlined),
+                        label: Text(
+                          (_laborCharge > 0 ||
+                                  _transportCharge > 0 ||
+                                  _discount > 0)
+                              ? '${s.additionalCharges} ✓'
+                              : s.additionalCharges,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      flex: 2,
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                        ),
+                        onPressed:
+                            (_cart.isEmpty || _saving) ? null : _openPayNowPopup,
+                        icon: const Icon(Icons.payment_outlined),
+                        label: Text(
+                          '${s.t("දැන් ගෙවන්න", "Pay Now")} • ${s.currency} ${_money.format(grandTotal)}',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 15,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 20),
+              ],
+            )
+          : ListView(
         padding: const EdgeInsets.all(14),
         children: [
           // Quick Inline Actions (Labor Payment & Settle Credit) — Full Access Only
@@ -1272,7 +2301,7 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
                               _boxesCtrl.clear();
                               _weightCtrl.clear();
                               _priceCtrl.clear();
-                              _priceByBox = true;
+                              _priceByBox = false;
                               // If vendor only has 1 stock type, auto-select it immediately!
                               if (vBatches.length == 1) {
                                 _selectedBatch = vBatches.first;
@@ -1402,7 +2431,7 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
                                 _boxesCtrl.clear();
                                 _weightCtrl.clear();
                                 _priceCtrl.clear();
-                                _priceByBox = true;
+                                _priceByBox = false;
                               });
                             },
                             child: AnimatedContainer(
@@ -1869,21 +2898,40 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
                             dense: true,
                             contentPadding:
                                 const EdgeInsets.symmetric(horizontal: 10),
-                            secondary:
-                                const Icon(Icons.request_quote_outlined),
+                            secondary: Icon(
+                              state.isFullAccess
+                                  ? Icons.request_quote_outlined
+                                  : Icons.lock_outline,
+                            ),
                             title: Text(
-                              s.chequePayment,
+                              state.isFullAccess
+                                  ? s.chequePayment
+                                  : '${s.chequePayment} (Pro)',
                               style:
                                   const TextStyle(fontWeight: FontWeight.w600),
                             ),
                             subtitle: Text(
-                              s.chequePaymentHint,
+                              state.isFullAccess
+                                  ? s.chequePaymentHint
+                                  : s.t(
+                                      'චෙක්පත් ගෙවීම් Full Access සඳහා පමණි',
+                                      'Cheque payments require Full Access',
+                                    ),
                               style: Theme.of(context).textTheme.bodySmall,
                             ),
-                            value: _isCheque,
-                            onChanged: (v) => setState(() => _isCheque = v),
+                            value: state.isFullAccess && _isCheque,
+                            onChanged: (v) {
+                              if (!state.isFullAccess) {
+                                showFullAccessRequiredDialog(
+                                  context,
+                                  featureName: s.chequePayment,
+                                );
+                                return;
+                              }
+                              setState(() => _isCheque = v);
+                            },
                           ),
-                          if (_isCheque)
+                          if (state.isFullAccess && _isCheque)
                             Padding(
                               padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
                               child: TextField(

@@ -355,7 +355,7 @@ class FirebaseSyncService {
         'email': user.email ?? '',
         'phone': phone.trim(),
         'device_id': deviceId.trim().toUpperCase(),
-        'app_version': '1.2.1',
+        'app_version': '1.2.2',
         'schema_version': dbMap['schema_version'],
         'updated_at': syncedAt.toIso8601String(),
         'shop_settings': settings.toBackupMap(),

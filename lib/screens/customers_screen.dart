@@ -247,6 +247,13 @@ class _CustomersScreenState extends State<CustomersScreen> {
   Future<void> _showAddOldCreditDialog({Customer? preselected}) async {
     final state = context.read<AppState>();
     final s = state.strings;
+    if (!state.isFullAccess) {
+      await showFullAccessRequiredDialog(
+        context,
+        featureName: s.oldCreditHistory,
+      );
+      return;
+    }
     if (state.customers.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -378,6 +385,13 @@ class _CustomersScreenState extends State<CustomersScreen> {
   Future<void> _showGlobalOldCreditHistorySheet() async {
     final state = context.read<AppState>();
     final s = state.strings;
+    if (!state.isFullAccess) {
+      await showFullAccessRequiredDialog(
+        context,
+        featureName: s.oldCreditHistory,
+      );
+      return;
+    }
     final entries = await state.getOldCreditEntries();
     if (!mounted) return;
 
@@ -560,13 +574,28 @@ class _CustomersScreenState extends State<CustomersScreen> {
                         Expanded(
                           child: OutlinedButton.icon(
                             onPressed: () async {
+                              if (!state.isFullAccess) {
+                                await showFullAccessRequiredDialog(
+                                  context,
+                                  featureName: s.oldCreditHistory,
+                                );
+                                return;
+                              }
                               Navigator.pop(ctx);
                               await _showAddOldCreditDialog(
                                   preselected: customer);
                             },
-                            icon: const Icon(Icons.history_edu_outlined,
-                                size: 18),
-                            label: Text(s.addOldCredit),
+                            icon: Icon(
+                              state.isFullAccess
+                                  ? Icons.history_edu_outlined
+                                  : Icons.lock_outline,
+                              size: 18,
+                            ),
+                            label: Text(
+                              state.isFullAccess
+                                  ? s.addOldCredit
+                                  : '${s.addOldCredit} (Pro)',
+                            ),
                           ),
                         ),
                         const SizedBox(width: 8),
@@ -596,26 +625,56 @@ class _CustomersScreenState extends State<CustomersScreen> {
               Expanded(
                 child: TabBarView(
                   children: [
-                    oldCredits.isEmpty
-                        ? Center(child: Text(s.noData))
-                        : ListView.builder(
-                            controller: scrollCtrl,
-                            itemCount: oldCredits.length,
-                            itemBuilder: (_, i) {
-                              final oc = oldCredits[i];
-                              return ListTile(
-                                leading: const Icon(Icons.history_edu_outlined),
-                                title: Text(
-                                  '${oc.entryNo} — +${s.currency} ${_money.format(oc.amount)}',
-                                  style: const TextStyle(
-                                      fontWeight: FontWeight.bold),
-                                ),
-                                subtitle: Text(
-                                  '${_dateFmt.format(oc.recordedAt)}${oc.notes.isNotEmpty ? ' • ${oc.notes}' : ''}',
-                                ),
-                              );
-                            },
-                          ),
+                    !state.isFullAccess
+                        ? Center(
+                            child: Padding(
+                              padding: const EdgeInsets.all(24),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(Icons.lock_outline, size: 42),
+                                  const SizedBox(height: 10),
+                                  Text(
+                                    '${s.oldCreditHistory} — Full Access Only',
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.bold),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  FilledButton.icon(
+                                    onPressed: () =>
+                                        showFullAccessRequiredDialog(
+                                      context,
+                                      featureName: s.oldCreditHistory,
+                                    ),
+                                    icon: const Icon(Icons.vpn_key_outlined),
+                                    label: Text(s.t('Full Access සක්‍රීය කරන්න',
+                                        'Unlock Full Access')),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          )
+                        : oldCredits.isEmpty
+                            ? Center(child: Text(s.noData))
+                            : ListView.builder(
+                                controller: scrollCtrl,
+                                itemCount: oldCredits.length,
+                                itemBuilder: (_, i) {
+                                  final oc = oldCredits[i];
+                                  return ListTile(
+                                    leading:
+                                        const Icon(Icons.history_edu_outlined),
+                                    title: Text(
+                                      '${oc.entryNo} — +${s.currency} ${_money.format(oc.amount)}',
+                                      style: const TextStyle(
+                                          fontWeight: FontWeight.bold),
+                                    ),
+                                    subtitle: Text(
+                                      '${_dateFmt.format(oc.recordedAt)}${oc.notes.isNotEmpty ? ' • ${oc.notes}' : ''}',
+                                    ),
+                                  );
+                                },
+                              ),
                     sales.isEmpty
                         ? Center(child: Text(s.noData))
                         : ListView.builder(
@@ -723,8 +782,17 @@ class _CustomersScreenState extends State<CustomersScreen> {
         actions: [
           TextButton.icon(
             onPressed: _showGlobalOldCreditHistorySheet,
-            icon: const Icon(Icons.history_edu_outlined, size: 18),
-            label: Text(s.t('පැරණි ණය', 'Old Credit')),
+            icon: Icon(
+              state.isFullAccess
+                  ? Icons.history_edu_outlined
+                  : Icons.lock_outline,
+              size: 18,
+            ),
+            label: Text(
+              state.isFullAccess
+                  ? s.t('පැරණි ණය', 'Old Credit')
+                  : s.t('පැරණි ණය (Pro)', 'Old Credit (Pro)'),
+            ),
           ),
           IconButton(
             tooltip: s.addCustomer,

@@ -9,6 +9,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../models/shop_settings.dart';
 import 'database_service.dart';
+import 'firebase_sync_service.dart';
 import 'settings_service.dart';
 
 class BackupService {
@@ -18,9 +19,67 @@ class BackupService {
   BackupService(this._db, [SettingsService? settingsService])
       : _settingsService = settingsService ?? SettingsService();
 
+  static String normalizePhoneForOwnership(String raw) {
+    final digits = raw.replaceAll(RegExp(r'\D'), '');
+    if (digits.isEmpty) return '';
+    return digits.length > 9 ? digits.substring(digits.length - 9) : digits;
+  }
+
+  /// Verifies offline backup ownership: restores ONLY when either Phone Number
+  /// OR Firebase UID matches the current signed-in user/shop account.
+  static bool isBackupOwnerAuthorized({
+    required String backupOwnerPhone,
+    required String backupOwnerUid,
+    required String currentPhone,
+    required String currentUid,
+    List<String> currentShopPhones = const [],
+  }) {
+    final bPhone = normalizePhoneForOwnership(backupOwnerPhone);
+    final bUid = backupOwnerUid.trim();
+    final cUid = currentUid.trim();
+
+    final localPhones = <String>{
+      normalizePhoneForOwnership(currentPhone),
+      ...currentShopPhones.map(normalizePhoneForOwnership),
+    }..removeWhere((p) => p.isEmpty);
+
+    final phoneMatched = bPhone.isNotEmpty && localPhones.contains(bPhone);
+    final uidMatched = bUid.isNotEmpty && cUid.isNotEmpty && bUid == cUid;
+    return phoneMatched || uidMatched;
+  }
+
+  static (String phone, String uid) extractBackupOwnerMetadata(
+    Map<String, dynamic> decoded,
+  ) {
+    String phone =
+        (decoded['backup_owner_phone_normalized'] ?? decoded['backup_owner_phone'] ?? '')
+            .toString()
+            .trim();
+    if (phone.isEmpty && decoded['shop_settings'] is Map) {
+      final sm = Map<String, dynamic>.from(decoded['shop_settings'] as Map);
+      final signed = (sm['signed_in_phone'] ?? '').toString().trim();
+      if (signed.isNotEmpty) {
+        phone = signed;
+      } else if (sm['phones'] is List && (sm['phones'] as List).isNotEmpty) {
+        phone = (sm['phones'] as List).first.toString().trim();
+      }
+    }
+    final uid = (decoded['backup_owner_uid'] ?? '').toString().trim();
+    return (phone, uid);
+  }
+
   Future<Map<String, dynamic>> buildFullBackupMap() async {
     final map = await _db.exportDatabaseToMap();
     final settings = await _settingsService.loadSettings();
+
+    final ownerPhone = settings.signedInPhone.trim().isNotEmpty
+        ? settings.signedInPhone.trim()
+        : (settings.phones.isNotEmpty ? settings.phones.first.trim() : '');
+    final ownerUid = FirebaseSyncService.currentAuthUser?.uid ?? '';
+    map['backup_owner_phone'] = ownerPhone;
+    map['backup_owner_phone_normalized'] =
+        normalizePhoneForOwnership(ownerPhone);
+    map['backup_owner_uid'] = ownerUid;
 
     map['shop_settings'] = settings.toBackupMap();
     map['branding_images'] = {
@@ -33,9 +92,28 @@ class BackupService {
   Future<void> restoreFullBackupMap(
     Map<String, dynamic> decoded, {
     bool preserveLocalHardware = false,
+    bool verifyOwnership = false,
   }) async {
     if (!decoded.containsKey('vendors')) {
       throw const FormatException('Invalid Fruit POS backup JSON file.');
+    }
+
+    if (verifyOwnership) {
+      final currentSettings = await _settingsService.loadSettings();
+      final (backupPhone, backupUid) = extractBackupOwnerMetadata(decoded);
+      final currentUid = FirebaseSyncService.currentAuthUser?.uid ?? '';
+      final ok = isBackupOwnerAuthorized(
+        backupOwnerPhone: backupPhone,
+        backupOwnerUid: backupUid,
+        currentPhone: currentSettings.signedInPhone,
+        currentUid: currentUid,
+        currentShopPhones: currentSettings.phones,
+      );
+      if (!ok) {
+        throw StateError(
+          'Offline backup restore blocked: neither the Phone Number nor Firebase UID in this backup matches your account.',
+        );
+      }
     }
 
     await _db.importDatabaseFromMap(decoded);
@@ -133,7 +211,7 @@ class BackupService {
       throw const FormatException('Invalid Fruit POS backup JSON file.');
     }
 
-    await restoreFullBackupMap(decoded);
+    await restoreFullBackupMap(decoded, verifyOwnership: true);
     return true;
   }
 

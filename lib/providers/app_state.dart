@@ -43,6 +43,7 @@ class AppState extends ChangeNotifier {
   bool _isCrossSyncBusy = false;
   CrossDeviceRoomInfo? _crossDeviceRoomInfo;
   int _billsSinceLastFirebaseSync = 0;
+  bool _licenseExpiryNotified = false;
   String _deviceId = '';
   String _appSignatureSha1 = '';
   LicenseVerificationResult _licenseResult =
@@ -112,12 +113,13 @@ class AppState extends ChangeNotifier {
     final fbReady = await FirebaseSyncService.ensureInitialized();
     AppLogService.instance.info(
       'System',
-      'App started (v1.2.1)',
+      'App started (v1.2.2)',
       details:
           'DeviceID: $_deviceId | Plan: ${isFullAccess ? 'Full Access' : 'Free Tier'} | Firebase: ${fbReady ? (firebaseProjectId ?? 'Connected') : 'Not configured'}${_appSignatureSha1.isNotEmpty ? ' | SHA-1: $_appSignatureSha1' : ''}',
     );
     _isLoading = false;
     notifyListeners();
+    _notifyLicenseExpiryIfSoon();
     // Quietly sync license status with Firebase on startup (auto-unlocks issued/upgraded plans & enforces revocations)
     if (isPhoneSignedIn) {
       unawaited(checkCloudLicenseSilently());
@@ -125,6 +127,42 @@ class AppState extends ChangeNotifier {
         unawaited(_pollCrossDeviceSilently());
       }
     }
+  }
+
+  void _notifyLicenseExpiryIfSoon() {
+    if (_licenseExpiryNotified) return;
+    if (!isFullAccess) return;
+    final daysLeft = _licenseResult.daysRemaining;
+    if (daysLeft < 0 || daysLeft > 3) return;
+    _licenseExpiryNotified = true;
+    final exp = _licenseResult.expiryDate;
+    final expStr = exp != null
+        ? '${exp.year}-${exp.month.toString().padLeft(2, '0')}-${exp.day.toString().padLeft(2, '0')}'
+        : '';
+    final isSi = _settings.language == AppLanguage.si;
+    final title = isSi
+        ? 'බලපත්‍රය ඉක්මනින් කල් ඉකුත් වේ'
+        : 'License Expiring Soon';
+    final body = daysLeft == 0
+        ? (isSi
+            ? 'ඔබගේ Full Access බලපත්‍රය අද ($expStr) කල් ඉකුත් වේ. කරුණාකර අලුත් කරන්න.'
+            : 'Your Full Access license expires TODAY ($expStr). Please renew to avoid interruption.')
+        : (isSi
+            ? 'ඔබගේ Full Access බලපත්‍රය තව දින $daysLeft කින් ($expStr) කල් ඉකුත් වේ.'
+            : 'Your Full Access license expires in $daysLeft day${daysLeft == 1 ? '' : 's'} ($expStr). Please renew soon.');
+    AppLogService.instance.warn(
+      'License',
+      'License expiry reminder ($daysLeft day(s) left)',
+      details: body,
+    );
+    unawaited(
+      _deviceIdService.showNotification(
+        title: title,
+        body: body,
+        id: 2100,
+        channel: 'license',
+      ),
+    );
   }
 
   /// Syncs license state with Firebase `pos_licenses/{deviceId}` in background:
@@ -169,6 +207,7 @@ class AppState extends ChangeNotifier {
       details: 'DeviceID: $_deviceId | Plan: ${cloud.planLabel} | Days left: ${_licenseResult.daysRemaining}',
     );
     notifyListeners();
+    _notifyLicenseExpiryIfSoon();
     return true;
   }
 
@@ -865,8 +904,11 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Clears all shop sales/stock/payment history after POS License admin approval.
+  /// Clears all shop sales/stock/payment history after POS License admin approval (Full Access only).
   Future<void> clearShopSalesHistory(ClearHistoryRequestRecord approvedReq) async {
+    if (!isFullAccess) {
+      throw StateError('Clear Shop Sale History requires Full Access.');
+    }
     if (!approvedReq.isApproved) {
       throw StateError('Admin approval from POS License app is required first.');
     }
@@ -1137,6 +1179,9 @@ class AppState extends ChangeNotifier {
     String notes = '',
     DateTime? recordedAt,
   }) async {
+    if (!isFullAccess) {
+      throw StateError('Old Credit History requires Full Access.');
+    }
     final entry = await _db.recordOldCreditEntry(
       customer: customer,
       amount: amount,
@@ -1234,7 +1279,8 @@ class AppState extends ChangeNotifier {
         break;
     }
 
-    final effectiveCheque = effectiveMode == PaymentMode.credit && isCheque;
+    final effectiveCheque =
+        isFullAccess && effectiveMode == PaymentMode.credit && isCheque;
     final effectiveIncludePrev =
         customer != null && includePreviousBalance && customer.outstandingBalance > 0.001;
     final prevBalSnapshot =
@@ -1263,6 +1309,18 @@ class AppState extends ChangeNotifier {
 
     final saved = await _db.createSale(sale);
     await refreshAll();
+    final isSi = _settings.language == AppLanguage.si;
+    unawaited(
+      _deviceIdService.showNotification(
+        title: isSi
+            ? 'බිල්පත නිකුත් විය: ${saved.invoiceNo}'
+            : 'Bill Released: ${saved.invoiceNo}',
+        body:
+            '${saved.customerName} • Rs. ${saved.totalAmount.toStringAsFixed(2)} (${saved.paymentMode.dbValue.toUpperCase()})',
+        id: 3000 + ((saved.id ?? 0) % 500),
+        channel: 'bills',
+      ),
+    );
     if (isFullAccess && _settings.firebaseAutoSyncEnabled) {
       _billsSinceLastFirebaseSync++;
       final interval = _settings.firebaseSyncBillInterval.clamp(1, 1000);

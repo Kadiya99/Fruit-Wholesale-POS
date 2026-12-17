@@ -2,13 +2,13 @@
 
 ## Supported Versions
 
-Security fixes and patches are actively provided for the latest release line across both **Android (`Fruit-Wholesale-POS`)** and **Windows Desktop (`Fruit-Wholesale-POS-Windows`)**:
+Security fixes and patches are actively provided for the latest release line across **Android (`Fruit-Wholesale-POS`)**, **Windows Desktop (`Fruit-Wholesale-POS-Windows`)**, and **POS License Admin (`POS-license-`)**:
 
 | Version | Supported | Notes |
 | --- | :---: | --- |
-| `v1.1.6` | ✅ Yes | Current release — receives security & bug-fix patches |
-| `v1.1.5` / `v1.1.4_patch_02` | ⚠️ Upgrade | Please upgrade to `v1.1.6` |
-| `< v1.1.4` | ❌ No | End of support; upgrade to the latest release |
+| `v1.2.2` | ✅ Yes | Current release — full ECDSA P-256 licensing, offline backup Phone/UID verification, hardened cloud rules |
+| `v1.2.0` / `v1.2.1` | ⚠️ Upgrade | Please upgrade to `v1.2.2` for offline backup ownership checks & Full Access enforcement |
+| `< v1.2.0` | ❌ No | End of support; legacy symmetric licensing & older cloud rules — upgrade immediately |
 
 ---
 
@@ -20,34 +20,41 @@ If you discover a security vulnerability in **Fruit Wholesale POS** (Android or 
 - **Direct Contact**: SMS / WhatsApp `+94750750651` with a brief summary and reproduction steps.
 
 ### What to Include in Your Report
-1. Affected platform (**Android APK** or **Windows `.exe` / `.jar`**) and exact app version (e.g. `v1.1.6`).
+1. Affected platform (**Android APK**, **Windows `.exe` / `.jar`**, or **POS License**) and exact app version (e.g. `v1.2.2`).
 2. Clear steps to reproduce the issue or proof-of-concept details.
-3. Potential impact (e.g. local data exposure, cloud sync isolation, receipt/printer command injection, licensing bypass).
+3. Potential impact (e.g. local data exposure, cloud sync isolation, backup ownership bypass, receipt/printer command injection, licensing bypass).
 
 ### Response Timeline
 - **Initial acknowledgement**: Within **48 hours**
 - **Status update & triage**: Within **5 business days**
-- **Patch release**: Critical issues are prioritized for an immediate patch release (e.g. `v1.1.4_patch_XX`)
+- **Patch release**: Critical issues are prioritized for an immediate patch release
 
 ---
 
-## Security Architecture & Best Practices
+## Security Architecture & Controls (`v1.2.2`)
 
-### 1. Offline-First Local Storage
-- All POS records (sales, vendors, stock batches, customer credit ledgers, settlements, and returns) are stored locally on the device (`SQLite` on Android, local JSON store on Windows) and never transmitted unless you explicitly enable cloud backup or cross-device sync.
+### 1. Asymmetric ECDSA P-256 Offline Licensing (`FW3`)
+- Full Access and trial license keys use **ECDSA P-256 (`NIST P-256` / `SHA-256`)** asymmetric signatures bound to each device's unique Device ID (`Settings.Secure.ANDROID_ID` on Android / hardware-derived ID on Windows) and expiration date.
+- Client POS apps embed **only the public key** for 100% offline signature verification — the private signing key is stored exclusively inside GitHub Actions Secrets (`LICENSE_PRIVATE_KEY_HEX`) for the **POS License** admin app.
+- Cloud license synchronization (`pos_licenses/{deviceId}`) enforces admin revocations and supports automatic 3-day expiry reminder notifications.
 
-### 2. Cloud Isolation (Firebase & Google Drive)
+### 2. Offline Backup Ownership Verification (`v1.2.2`)
+- Every offline JSON backup stamps the exporting account's normalized **Phone Number** (`backup_owner_phone_normalized`) and **Firebase Auth UID** (`backup_owner_uid`).
+- During offline backup restoration, the app checks **both Phone Number and Firebase UID** and restores **only if at least one matches** the signed-in account — preventing unauthorized cross-shop restoration of exported backups.
+- Local security credentials (`app_lock_pin`, `app_lock_enabled`, `license_key`, and device sync metadata) are stripped from backups and never overwritten on restore.
+
+### 3. Cloud Isolation & Admin Authorization (Firebase & Google Drive)
 - **Private Firebase Backups (`pos_accounts/{uid}`)**: Authenticated via Google Sign-In / Firebase Auth and strictly isolated per user UID in [firestore.rules](firestore.rules) (`request.auth != null && request.auth.uid == userId`).
-- **Google Drive Cloud Backups**: Requests only the least-privilege `drive.file` scope (access restricted strictly to files created by Fruit Wholesale POS inside the dedicated `Fruit Wholesale POS Backups` folder).
-- **Cross-Device Sync (`pos_phone_sync/{phoneKey}`)**: Intended for linking multiple devices belonging to the same shop/phone number. Only enable Cross-Device Sync on devices you control, and always verify your **Main Device** role in **Settings**.
-- **Firestore Security Rules**: Keep your Firebase project's `firestore.rules` synchronized with the repository's `firestore.rules` and never expose admin service account keys in client builds.
+- **Authenticated Cross-Device Sync (`pos_phone_sync/{phoneKey}`)**: Requires Firebase Authentication (`request.auth != null`) and enforces owner-UID room binding on creation and updates.
+- **Admin-Authorized Clear Shop Sales History (`pos_clear_requests/{deviceId}`)**: Restricted to Full Access accounts and requires explicit approval from the authorized Admin email inside the **POS License** app before shop transaction history can be cleared.
+- **Google Drive Cloud Backups**: Requests only the least-privilege `drive.file` scope (restricted strictly to files created by Fruit Wholesale POS inside the `Fruit Wholesale POS Backups` folder).
+- **Secrets Hygiene**: `android/app/google-services.json` is excluded from version control and injected securely via GitHub Actions Secret (`GOOGLE_SERVICES_JSON_B64`).
 
-### 3. Licensing & App Integrity
-- Annual and trial license keys are cryptographically bound to each device's unique Device ID (`Settings.Secure.ANDROID_ID` on Android / hardware-derived ID on Windows) using `SHA-256` with offline verification and expiration enforcement.
-- Only download APK and Windows `.exe` / `.jar` releases from the official GitHub Releases pages:
+### 4. Device-Level & Platform Hardening
+- **Salted SHA-256 PIN App Lock**: 4-digit PINs are stored as salted `SHA-256` hashes (`sha256_pin:<salt>:<digest>`) with automatic legacy migration and **5-attempt / 30-second lockout** protection.
+- **Android Manifest Hardening**: `android:allowBackup="false"` and `android:usesCleartextTraffic="false"` prevent ADB backup extraction and plaintext HTTP downgrades.
+- **Hardened In-App Auto-Updater**: Strictly validates HTTPS download URLs against trusted GitHub release hosts (`github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com`) and requires `.apk` file extensions before download/installation.
+- **File & Export Safety**: Branding image extensions are strictly whitelisted (`.png`, `.jpg`, `.jpeg`, `.webp`) with path-traversal protection, and CSV exports sanitize spreadsheet formula prefixes (`=`, `+`, `-`, `@`).
+- **Official Releases**: Always download APKs and Windows executables exclusively from:
   - Android: `https://github.com/Kadiya99/Fruit-Wholesale-POS/releases`
   - Windows: `https://github.com/Kadiya99/Fruit-Wholesale-POS-Windows/releases`
-
-### 4. Device-Level Protection
-- **Full Access** users are strongly encouraged to enable the built-in **4-Digit PIN App Lock** (with **Lock on Background** enabled on Android) to prevent unauthorized access to sales reports, settlements, and settings.
-- Keep regular offline JSON or Google Drive backups before performing major updates or switching devices.
