@@ -1,53 +1,63 @@
-# 🥭 Fruit Wholesale POS — Android (`v1.2.1`)
+# 🥭 Fruit Wholesale POS — Android (`v1.2.2`)
 
-![Version](https://img.shields.io/badge/version-1.2.1-1B7F4B)
+![Version](https://img.shields.io/badge/version-1.2.2-1B7F4B)
 ![Platform](https://img.shields.io/badge/platform-Android-3DDC84)
 ![Flutter](https://img.shields.io/badge/built%20with-Flutter-02569B)
 ![Languages](https://img.shields.io/badge/UI-%E0%B7%83%E0%B7%92%E0%B6%82%E0%B7%84%E0%B6%BD%20%7C%20English-orange)
+![License](https://img.shields.io/badge/license-Proprietary%20(All%20Rights%20Reserved)-red)
 
-An offline-first Android Point-of-Sale (POS) application built for Sri Lankan wholesale fruit markets (such as Dambulla Dedicated Economic Centre). Designed around the **10% commission wholesale model**, with full **Sinhala & English** UI, **Wi-Fi, Bluetooth & USB OTG ESC/POS thermal receipt printing**, **per-customer isolated Firebase Cloud Sync, Cross-Device Sync & Google Drive Backup**, and **offline-verifiable ECDSA P-256 licensing**.
+An offline-first Android Point-of-Sale (POS) application built for Sri Lankan wholesale fruit markets (such as Dambulla Dedicated Economic Centre). Designed around the **10% commission wholesale model**, with full **Sinhala & English** UI, **Simple & Classic POS Billing modes**, **Wi-Fi, Bluetooth & USB OTG ESC/POS thermal receipt printing**, **per-customer isolated Firebase Cloud Sync, Cross-Device Sync & Google Drive Backup**, and **offline-verifiable ECDSA P-256 licensing**.
 
 ---
 
 ## ✨ Key Features
 
-### 1. POS Billing & Commission Engine
-- **2-Step Tile Stock Selection**: Fast **Vendor Tiles → Fruit Type Tiles** batch selection — automatically selects the stock batch immediately when a vendor has only one active stock type.
-- **KG & Boxes/Crates Billing**: Sell by KG or Boxes (price per Box or per KG) with live stock deduction, oversell prevention, and automatic **10% commission / 90% vendor payable** split.
+### 1. POS Billing (`Simple Mode` & `Classic Mode`) & Commission Engine
+- **Simple Mode POS Billing (`v1.2.2`)**: Toggleable directly from the POS Billing AppBar:
+  - **Popup Batch Picker**: Tap **Select Batch** to choose **Vendor Tiles → Fruit Type Tiles** (auto-selects immediately when a vendor has only 1 stock type).
+  - **Default Price By KG**: Price basis defaults to **Per KG** with quick switching to **Per Box** for box stock.
+  - **Additional Charges Popup**: Clean popup dialog for Labor Fee *(Full Access)*, Transport Fee *(Full Access)*, and Discount.
+  - **Pay Now Popup**: 4 visual **Payment Mode Tiles** (**Cash**, **Bank** *[Full Access]*, **Credit**, **Partial**) + **Select Customer** bar + Save & Preview / Save & Print.
+- **KG & Boxes/Crates Billing**: Sell by KG or Boxes (default Per KG, optional Per Box) with live stock deduction, oversell prevention, and automatic **10% commission / 90% vendor payable** split.
 - **Flexible Payment Modes**:
   - **Cash**, **Bank** *(Full Access, with optional printable Bank Details)*, **Credit**, and **Partial Payment**.
-  - **Cheque Credit Billing**: Prints **2 copies** — **Customer Copy** + **Shop Copy** (with a dedicated **Customer Signature** space between the bill end and receipt footer).
+  - **Cheque Credit Billing** *(Full Access)*: Prints **2 copies** — **Customer Copy** + **Shop Copy** (with a dedicated **Customer Signature** space between the bill end and receipt footer).
   - **Optional Previous Credit Balance on Bill**: Show customer's prior outstanding balance and new total due on printed bills without double-counting.
   - **Same-Day Credit Settlement Rule**: Credits settled the same day automatically shift from Credit Given to Cash Sales without double-counting Cash in Hand.
 - **Smart Customer Picker**: Instant searchable customer list, **+ Add New Customer** (**Temporary** for this bill only or **Permanent** saved to DB), Walk-in Customer support, and credit limit warnings.
 - **Non-Stock Quick Bill**: Print ad-hoc item bills (editable Item Name, Qty, Price, Box Count) with **no invoice number** and zero impact on stock or sales records.
-- **Bill Sharing (2 Methods)**: Share completed bills and receipts as **PNG** or **PDF** right from the receipt preview dialog.
-- **Other Payments, Settle Credit & Item Returns**: Inline Other Payments (with Today/All History), Settle Credit, Discount (Rs.), Additional Charges *(Full Access)*, and KG/Box Returns (auto-removes returned bills from Recent Bills and nets out Vendor Settlements).
+- **Bill Sharing (PNG & PDF) with Color Company Logo**: Share completed bills and receipts as **PNG** or **PDF** with your color **Company Logo** as the receipt header.
+- **Other Payments, Settle Credit & Item Returns**: Inline Other Payments (saves quietly; print vouchers anytime from **Other Payments History** with Today/All filter), Settle Credit, Discount (Rs.), Additional Charges *(Full Access)*, and KG/Box Returns (auto-removes returned bills from Recent Bills and nets out Vendor Settlements).
 
-### 2. Vendors, Stocks & Customers
+### 2. Notifications (`v1.2.2`)
+- **Bill Release Notifications**: Native Android notification whenever a new POS bill is issued.
+- **3-Day License Expiry Reminder**: High-priority reminder notification when your Full Access license is expiring within **≤ 3 days**.
+
+### 3. Vendors, Stocks & Customers
 - **Simplified Vendor List & Smart Batch IDs**: Click-to-view vendor profiles, quick **+ Add Vendor** and **+ Add Fruit Type** inside Stock In, and automatic `VendorName-MM/DD-NN` batch IDs for both **Vendor Stock** (consignment commission) and **Purchased Stock** (`PUR-...`, 0% commission).
 - **Split & Editable Vendor Settlements** *(Full Access)*: Settle all unsettled stock, split by stock date, or select custom items with checkboxes; edit stock price, commission, or quantity before settling.
-- **Customers & Old Credit History**: Full 3-tab customer ledger (**Old Credit History**, **Credit Invoices**, **Payments** + Print History), `#OC-...` opening/old credit entries, and **Remove Customer** *(Full Access)* while preserving past bills.
+- **Customers & Old Credit History**: 3-tab customer ledger (**Old Credit History** *[Full Access]*, **Credit Invoices**, **Payments** + Print History), `#OC-...` opening/old credit entries *(Full Access)*, and **Remove Customer** *(Full Access)* while preserving past bills.
 
-### 3. Wi-Fi, Bluetooth & USB OTG Thermal Printing
+### 4. Wi-Fi, Bluetooth & USB OTG Thermal Printing
 - Supports **Wi-Fi TCP/IP (`9100`)**, **Classic Bluetooth SPP**, and **USB OTG ESC/POS** thermal printers (`58mm` / `384px` and `80mm` / `576px`).
 - **Sinhala Unicode Bitmap Rasterizer (`GS v 0`)**: Crisp 1-bit monochrome receipts on any standard thermal printer.
-- **Interactive Test Print Preview**: Adjust **Print Contrast (`0%–100%`)** and **Bill Font Size (`80%–140%`)** live before printing; customize Shop Logo, Thermal Header Image (`50% / 75% / 100%`), styled bilingual footers, and app branding footer (enabled by default, toggleable for Full Access).
+- **Company Logo vs. B&W Thermal Header**: Color **Company Logo** is used for shared bills (PNG/PDF); B&W **Thermal Print Header Image** *(Full Access only)* is used exclusively for printing.
+- **Interactive Test Print Preview**: Adjust **Print Contrast (`0%–100%`)** and **Bill Font Size (`80%–140%`)** live before printing; customize logo scale (`50% / 75% / 100%`), styled bilingual footers, and app branding footer (enabled by default, toggleable for Full Access).
 
-### 4. Reports & Analytics *(Full Access)*
-- **Daily Sales Report**: Clickable brief histories with thermal printing and PDF export — includes **Bank Sales** and splits **Credit Given** separately into **Cash Credit** and **Cheque Credit** histories (with Cheque No).
+### 5. Reports & Analytics *(Full Access)*
+- **Daily Sales Report — Every Bill Printable**: Tap any metric for brief history, and tap **any bill, credit payment, item return, or other payment** inside every section to open its full receipt Print/Share Preview (including Customer + Shop copies for Cheque bills). Separately tracks **Bank Sales**, **Cash Credit**, and **Cheque Credit** (with Cheque No).
 - **Daily Commission**, **Vendor Statement** (brief history on tap), **Customer Outstanding**, and **Purchased Stock History** (`All Dates / Selected Date`).
 - **Interactive Dashboard**: Click any KPI tile for live history; customizable Quick Actions; sortable Recent Bills (`5 / 10 / 20 / Today's Full Bills`).
 
-### 5. Cloud Sync, Cross-Device Sync & Backups
-- **Offline JSON Backup & Restore** *(All Tiers)*: Portable with **Fruit Wholesale POS Windows** (`.exe` / `.jar`).
+### 6. Cloud Sync, Cross-Device Sync & Verified Backups
+- **Offline JSON Backup & Ownership-Verified Restore** *(All Tiers)*: Portable with **Fruit Wholesale POS Windows** (`.exe` / `.jar`). Checks both **Phone Number** and **Firebase UID** on restore — restores **only when at least one matches** the signed-in account.
 - **Google Firebase Online Sync** *(Full Access)*: Isolated per authenticated user under `pos_accounts/{uid}` with configurable bill-interval Auto-Sync (`1 / 3 / 5 / Custom`).
 - **Cross-Device Sync** *(Full Access)*: Sync databases across Android & Windows devices signed into the same Google/Firebase account and phone number (`Main Device` support).
 - **Google Drive Cloud Backup** *(Full Access)*: Saves backups inside a dedicated `Fruit Wholesale POS Backups` folder in the user's private Google Drive.
 
-### 6. Security, Licensing & Admin Controls
-- **Asymmetric ECDSA P-256 Offline Licensing (`FW3`)**: Verifies cryptographically signed `FW3-YYYYMMDD-...` keys offline using only the embedded public key (paired with **POS License v1.2.1**), automatic one-time **7-Day Free Trial** (`TRIAL-...`), and backward compatibility for legacy v1/v2 keys.
-- **Admin-Authorized Clear Shop History**: Request clearing shop sales/stock/payment history from Settings — sends a notification to the **POS License** admin app (`Clear Alerts`) and executes only after one-time Admin approval.
+### 7. Security, Licensing & Admin Controls
+- **Asymmetric ECDSA P-256 Offline Licensing (`FW3`)**: Verifies cryptographically signed `FW3-YYYYMMDD-...` keys offline using only the embedded public key (paired with **POS License**), automatic one-time **7-Day Free Trial** (`TRIAL-...`), and backward compatibility for legacy v1/v2 keys.
+- **Admin-Authorized Clear Shop History** *(Full Access)*: Request clearing shop sales/stock/payment history from Settings — sends a notification to the **POS License** admin app (`Clear Alerts`) and executes only after one-time Admin approval.
 - **Hardened App Lock**: 4-digit PIN stored as a **salted SHA-256 hash**, excluded from backups, with a **30-second lockout after 5 wrong attempts**.
 - **Themes, Auto-Updater & Logs**: Custom theme colors, Dark & **AMOLED** themes *(Full Access)*, button shape radius, mandatory first-launch **User Agreement**, HTTPS-verified GitHub Releases in-app auto-updater (including `_patch_XX` support), and rolling **App Logs & Diagnostics**.
 
@@ -57,12 +67,14 @@ An offline-first Android Point-of-Sale (POS) application built for Sri Lankan wh
 
 | Feature | Free Tier | Full Access |
 | :--- | :---: | :---: |
-| Dashboard, Core POS Billing, Non-Stock Bill & Returns | ✅ | ✅ |
+| Dashboard, Simple/Classic POS Billing, Non-Stock Bill & Returns | ✅ | ✅ |
 | Vendors, Vendor/Purchased Stock-In & Customers | ✅ | ✅ |
-| Wi-Fi, Bluetooth & USB Thermal Printing + PNG/PDF Share | ✅ | ✅ |
-| Offline JSON Backup, App Logs & Auto-Updater | ✅ | ✅ |
-| Bank Payment Mode, Bank Details & Quick Payments | 🔒 | ✅ |
-| Additional Charges (Labor / Transport) & Remove Customer | 🔒 | ✅ |
+| Wi-Fi, Bluetooth & USB Thermal Printing + Color Logo PNG/PDF Share | ✅ | ✅ |
+| Offline JSON Backup (Phone/UID Verified), Notifications, Logs & Auto-Updater | ✅ | ✅ |
+| Bank Payment Mode, Bank Details, Cheque Payments & Quick Payments | 🔒 | ✅ |
+| Old Credit History, Additional Charges (Labor / Transport) & Remove Customer | 🔒 | ✅ |
+| Thermal Print Header Image (B&W Print-Only) & Logo Size Scale | 🔒 | ✅ |
+| Clear Shop Sale History (Admin-Authorized) | 🔒 | ✅ |
 | Vendor Settlement, Split Bills & Settlement History | 🔒 | ✅ |
 | Reports & PDF Analytics | 🔒 | ✅ |
 | Themes (Dark / AMOLED / Colors / Button Shapes) | 🔒 | ✅ |
@@ -92,4 +104,11 @@ flutter test
 flutter build apk --release
 ```
 
-See [`CHANGELOG.md`](CHANGELOG.md) for full release history and [`SECURITY.md`](SECURITY.md) for our security policy.
+---
+
+## 📄 License & Policy
+
+- **License**: Proprietary — All Rights Reserved. See [`LICENSE`](LICENSE).
+- **Changelog**: See [`CHANGELOG.md`](CHANGELOG.md).
+- **Security**: See [`SECURITY.md`](SECURITY.md).
+- **Author & Commercial Licensing**: Harshana (`Kadiya99`) — `+94 75 075 0651`
