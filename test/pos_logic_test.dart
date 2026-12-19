@@ -716,8 +716,56 @@ void main() {
       isFalse, // Missing both identifiers -> blocked!
     );
 
-    // 3. Version bump to v1.2.2
-    expect(AppUpdateService.currentVersion, '1.2.2');
+    // 3. Version progression check
     expect(AppUpdateService.compareVersions('1.2.2', '1.2.1'), greaterThan(0));
+  });
+
+  test('v1.2.3 Damage Stock fields, Other Charge rename & version check', () {
+    // 1. FruitBatch damage stock round-trip
+    final dmgBatch = FruitBatch(
+      id: 42,
+      batchCode: 'UG-12/19-01',
+      vendorId: 7,
+      vendorName: 'UG',
+      fruitName: 'අඹ / Mango',
+      stockUnit: StockUnit.kg,
+      initialWeightKg: 100.0,
+      remainingWeightKg: 0.0,
+      damagedWeightKg: 15.5,
+      damagedCrates: 0,
+      damageNotes: 'Overripe',
+      damageSettlementId: 9,
+      isClosed: true,
+      receivedAt: DateTime(2026, 12, 19, 9, 0),
+    );
+    expect(dmgBatch.hasDamage, isTrue);
+    final restored = FruitBatch.fromMap(dmgBatch.toMap());
+    expect(restored.damagedWeightKg, 15.5);
+    expect(restored.damageNotes, 'Overripe');
+    expect(restored.damageSettlementId, 9);
+    expect(restored.hasDamage, isTrue);
+
+    // 2. VendorSettlement carries damagedBatches
+    final vs = VendorSettlement(
+      id: 9,
+      settlementNo: 'VS-20261219-001',
+      vendorId: 7,
+      vendorName: 'UG',
+      grossSales: 10000,
+      commissionAmount: 1000,
+      netPayable: 9000,
+      settledAt: DateTime(2026, 12, 19, 12, 0),
+      damagedBatches: [restored],
+    );
+    expect(vs.damagedBatches.length, 1);
+    expect(vs.damagedBatches.first.batchCode, 'UG-12/19-01');
+
+    // 3. Transport Charge renamed to Other Charge
+    expect(const AppStrings(AppLanguage.en).transportFee, 'Other Charge');
+    expect(const AppStrings(AppLanguage.si).transportFee, 'වෙනත් ගාස්තු');
+
+    // 4. Version bump to v1.2.3
+    expect(AppUpdateService.currentVersion, '1.2.3');
+    expect(AppUpdateService.compareVersions('1.2.3', '1.2.2'), greaterThan(0));
   });
 }

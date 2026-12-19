@@ -1759,9 +1759,25 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
     final batches = state.availableBatches;
     final customers = state.customers;
 
+    final pendingPosAction = state.consumePendingPosAction();
+    if (pendingPosAction == 'other_payments') {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _openLaborPaymentDialog();
+      });
+    } else if (pendingPosAction == 'settle_credit') {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _openExtraCreditPaidFlow();
+      });
+    }
+
     if (_selectedBatch != null) {
       final match = batches.where((b) => b.id == _selectedBatch!.id);
       _selectedBatch = match.isNotEmpty ? match.first : null;
+    }
+    // Auto-select automatically when there is only ONE active stock batch in total
+    if (batches.length == 1 && _selectedBatch?.id != batches.first.id) {
+      _selectedBatch = batches.first;
+      _selectedVendorSource = batches.first.sourceDisplayName;
     }
     // Group available batches by Vendor / Source for 2-step Tile selection
     final vendorGroups = <String, List<FruitBatch>>{};
@@ -2057,15 +2073,19 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
                         ],
                         const SizedBox(height: 10),
                         Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Text(
-                              '${s.total}: ${s.currency} ${_money.format(liveTotal)}',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 16,
+                            Expanded(
+                              child: Text(
+                                '${s.total}: ${s.currency} ${_money.format(liveTotal)}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 16,
+                                ),
                               ),
                             ),
+                            const SizedBox(width: 8),
                             FilledButton.icon(
                               onPressed:
                                   batches.isEmpty ? null : _addItemToCart,
@@ -2624,15 +2644,19 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
                   ],
                   const SizedBox(height: 10),
                   Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
-                        '${s.total}: ${s.currency} ${_money.format(liveTotal)}',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 16,
+                      Expanded(
+                        child: Text(
+                          '${s.total}: ${s.currency} ${_money.format(liveTotal)}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 16,
+                          ),
                         ),
                       ),
+                      const SizedBox(width: 8),
                       FilledButton.icon(
                         onPressed: batches.isEmpty ? null : _addItemToCart,
                         icon: const Icon(Icons.add_shopping_cart),
@@ -2835,51 +2859,129 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
                         ),
                   ),
                   const SizedBox(height: 10),
-                  SegmentedButton<PaymentMode>(
-                    showSelectedIcon: false,
-                    segments: [
-                      ButtonSegment(
-                        value: PaymentMode.cash,
-                        label: Text(s.t('Cash', 'Cash')),
-                        icon: const Icon(Icons.payments_outlined, size: 16),
-                      ),
-                      ButtonSegment(
-                        value: PaymentMode.bank,
-                        label: Text(s.t('Bank', 'Bank')),
-                        icon: Icon(
-                          state.isFullAccess
-                              ? Icons.account_balance_outlined
-                              : Icons.lock_outline,
-                          size: 16,
-                        ),
-                      ),
-                      ButtonSegment(
-                        value: PaymentMode.credit,
-                        label: Text(s.t('Credit', 'Credit')),
-                        icon: const Icon(Icons.credit_score_outlined, size: 16),
-                      ),
-                      ButtonSegment(
-                        value: PaymentMode.partial,
-                        label: Text(s.t('Partial', 'Partial')),
-                        icon: const Icon(Icons.pie_chart_outline, size: 16),
-                      ),
-                    ],
-                    selected: {_paymentMode},
-                    onSelectionChanged: (val) {
-                      final next = val.first;
-                      if (next == PaymentMode.bank && !state.isFullAccess) {
-                        showFullAccessRequiredDialog(
-                          context,
-                          featureName: s.bankPayment,
+                  // Responsive 2x2 Payment Mode Tiles (prevents text shifting/wrapping at Medium/Large phone font sizes)
+                  Builder(
+                    builder: (ctx) {
+                      Widget buildModeBtn(
+                        PaymentMode mode,
+                        String label,
+                        IconData icon, {
+                        bool locked = false,
+                      }) {
+                        final isSel = _paymentMode == mode;
+                        return InkWell(
+                          borderRadius: BorderRadius.circular(10),
+                          onTap: () {
+                            if (locked) {
+                              showFullAccessRequiredDialog(
+                                context,
+                                featureName: s.bankPayment,
+                              );
+                              return;
+                            }
+                            setState(() {
+                              _paymentMode = mode;
+                              if (mode != PaymentMode.credit) {
+                                _isCheque = false;
+                              }
+                            });
+                          },
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 140),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 11,
+                            ),
+                            decoration: BoxDecoration(
+                              color: isSel
+                                  ? Theme.of(context).colorScheme.primary
+                                  : Theme.of(context)
+                                      .colorScheme
+                                      .surfaceContainerHighest,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: isSel
+                                    ? Theme.of(context).colorScheme.primary
+                                    : Theme.of(context)
+                                        .colorScheme
+                                        .outlineVariant,
+                                width: isSel ? 1.8 : 1,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(
+                                  locked ? Icons.lock_outline : icon,
+                                  size: 18,
+                                  color: isSel
+                                      ? Colors.white
+                                      : Theme.of(context).colorScheme.primary,
+                                ),
+                                const SizedBox(width: 6),
+                                Flexible(
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text(
+                                      locked ? '$label (Pro)' : label,
+                                      maxLines: 1,
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        color: isSel ? Colors.white : null,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         );
-                        return;
                       }
-                      setState(() {
-                        _paymentMode = next;
-                        if (next != PaymentMode.credit) {
-                          _isCheque = false;
-                        }
-                      });
+
+                      return Column(
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: buildModeBtn(
+                                  PaymentMode.cash,
+                                  s.t('Cash', 'Cash'),
+                                  Icons.payments_outlined,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: buildModeBtn(
+                                  PaymentMode.bank,
+                                  s.t('Bank', 'Bank'),
+                                  Icons.account_balance_outlined,
+                                  locked: !state.isFullAccess,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: buildModeBtn(
+                                  PaymentMode.credit,
+                                  s.t('Credit', 'Credit'),
+                                  Icons.credit_score_outlined,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: buildModeBtn(
+                                  PaymentMode.partial,
+                                  s.t('Partial', 'Partial'),
+                                  Icons.pie_chart_outline,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      );
                     },
                   ),
                   if (_paymentMode == PaymentMode.credit) ...[

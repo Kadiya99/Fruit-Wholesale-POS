@@ -435,6 +435,7 @@ class ReceiptRenderer {
     required AppStrings strings,
     String? sectionTitle,
     List<String> detailLines = const [],
+    List<SaleItem> soldItems = const [],
   }) async {
     final width = settings.paperWidth.pixelWidth;
     final lines = <_ReceiptElement>[];
@@ -500,6 +501,42 @@ class ReceiptRenderer {
         bold: true,
         large: true,
       ));
+      if (soldItems.isNotEmpty) {
+        lines.add(_Divider());
+        lines.add(_TextLine(
+          strings.t('විකුණු අයිතම සහ මිල (Sold Items)', 'SOLD ITEMS & PRICES'),
+          bold: true,
+          align: TextAlign.center,
+        ));
+        lines.add(_Divider());
+        lines.add(_ItemRowLine(
+          col1: strings.rcItem,
+          col2: strings.rcQtyHeader,
+          col3: strings.rcPrice,
+          col4: strings.rcTotal,
+          bold: true,
+        ));
+        lines.add(_Divider());
+        for (final item in soldItems) {
+          lines.add(_ItemRowLine(
+            col1: _formatItemNameWithBatch(
+              rawFruitName: item.fruitName,
+              batchCode: item.batchCode,
+              language: settings.language,
+              crates: item.crates,
+              weightKg: item.weightKg,
+              pricedByBox: item.pricedByBox,
+            ),
+            col2: _formatItemQty(
+              item.weightKg,
+              item.crates,
+              pricedByBox: item.pricedByBox,
+            ),
+            col3: item.unitPrice.toStringAsFixed(0),
+            col4: _moneyFmt.format(item.lineTotal),
+          ));
+        }
+      }
     } else {
       for (final d in detailLines) {
         lines.add(_TextLine(d, fontSize: width > 400 ? 18 : 14));
@@ -802,6 +839,29 @@ class ReceiptRenderer {
           col2: '-${_formatItemQty(ret.weightKg, ret.crates)}',
           col3: ret.unitPrice.toStringAsFixed(0),
           col4: '-${_moneyFmt.format(ret.returnAmount)}',
+        ));
+      }
+    }
+
+    if (settlement.damagedBatches.isNotEmpty) {
+      lines.add(_Divider());
+      lines.add(_TextLine(
+        strings.t('නාස්ති තොග (Damage Stock)', 'DAMAGE STOCK'),
+        bold: true,
+      ));
+      for (final dmg in settlement.damagedBatches) {
+        final fruit = FruitCatalogItem.resolveForLanguage(
+          dmg.fruitName,
+          settings.language,
+        );
+        final qtyStr = dmg.isBoxes
+            ? '${dmg.damagedCrates} ${strings.unitBoxes}'
+            : '${dmg.damagedWeightKg.toStringAsFixed(1)} Kg';
+        final noteSuffix =
+            dmg.damageNotes.trim().isNotEmpty ? ' (${dmg.damageNotes.trim()})' : '';
+        lines.add(_KeyValueLine(
+          '$fruit [${dmg.batchCode}]$noteSuffix',
+          qtyStr,
         ));
       }
     }

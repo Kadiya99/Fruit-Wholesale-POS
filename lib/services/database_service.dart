@@ -71,7 +71,7 @@ class DatabaseService {
   DatabaseService._();
   static final DatabaseService instance = DatabaseService._();
 
-  static const int _dbVersion = 7;
+  static const int _dbVersion = 8;
   static const String _dbName = 'fruit_wholesale_pos.db';
 
   Database? _db;
@@ -124,6 +124,10 @@ class DatabaseService {
         remaining_crates INTEGER NOT NULL DEFAULT 0,
         notes TEXT NOT NULL DEFAULT '',
         is_closed INTEGER NOT NULL DEFAULT 0,
+        damaged_weight_kg REAL NOT NULL DEFAULT 0,
+        damaged_crates INTEGER NOT NULL DEFAULT 0,
+        damage_notes TEXT NOT NULL DEFAULT '',
+        damage_settlement_id INTEGER,
         received_at TEXT NOT NULL,
         FOREIGN KEY (vendor_id) REFERENCES vendors(id) ON DELETE RESTRICT
       )
@@ -370,6 +374,32 @@ class DatabaseService {
         'REAL NOT NULL DEFAULT 0',
       );
       await _createV7Tables(db);
+    }
+    if (oldVersion < 8) {
+      await _addColumnIfMissing(
+        db,
+        'fruit_batches',
+        'damaged_weight_kg',
+        'REAL NOT NULL DEFAULT 0',
+      );
+      await _addColumnIfMissing(
+        db,
+        'fruit_batches',
+        'damaged_crates',
+        'INTEGER NOT NULL DEFAULT 0',
+      );
+      await _addColumnIfMissing(
+        db,
+        'fruit_batches',
+        'damage_notes',
+        "TEXT NOT NULL DEFAULT ''",
+      );
+      await _addColumnIfMissing(
+        db,
+        'fruit_batches',
+        'damage_settlement_id',
+        'INTEGER',
+      );
     }
   }
 
@@ -656,6 +686,86 @@ class DatabaseService {
       where: 'id = ?',
       whereArgs: [batchId],
     );
+  }
+
+  /// Clears remaining stock in a batch by recording it as Damage Stock (included on Vendor Settlement Bill).
+  Future<void> markBatchAsDamage({
+    required int batchId,
+    String damageNotes = '',
+  }) async {
+    final db = await database;
+    final rows = await db.query(
+      'fruit_batches',
+      where: 'id = ?',
+      whereArgs: [batchId],
+    );
+    if (rows.isEmpty) return;
+    final b = FruitBatch.fromMap(rows.first);
+    final addKg = b.isBoxes ? 0.0 : b.remainingWeightKg;
+    final addBoxes = b.isBoxes ? b.remainingCrates : 0;
+    final mergedNote = damageNotes.trim().isNotEmpty
+        ? damageNotes.trim()
+        : (b.damageNotes.trim().isNotEmpty ? b.damageNotes.trim() : 'Damage');
+    await db.update(
+      'fruit_batches',
+      {
+        'damaged_weight_kg':
+            double.parse((b.damagedWeightKg + addKg).toStringAsFixed(3)),
+        'damaged_crates': b.damagedCrates + addBoxes,
+        'damage_notes': mergedNote,
+        'remaining_weight_kg': 0.0,
+        'remaining_crates': 0,
+        'is_closed': 1,
+      },
+      where: 'id = ?',
+      whereArgs: [batchId],
+    );
+  }
+
+  /// Clears remaining stock in a batch without recording damage.
+  /// Deletes the batch if it has no sales/returns, or closes it with 0 remaining otherwise.
+  Future<void> clearOrRemoveBatch(int batchId) async {
+    final db = await database;
+    final saleRefs = await db.rawQuery(
+      'SELECT COUNT(*) AS cnt FROM sale_items WHERE batch_id = ?',
+      [batchId],
+    );
+    final retRefs = await db.rawQuery(
+      'SELECT COUNT(*) AS cnt FROM sale_returns WHERE batch_id = ?',
+      [batchId],
+    );
+    final hasRefs = ((saleRefs.first['cnt'] as num?)?.toInt() ?? 0) > 0 ||
+        ((retRefs.first['cnt'] as num?)?.toInt() ?? 0) > 0;
+    if (!hasRefs) {
+      await db.delete('fruit_batches', where: 'id = ?', whereArgs: [batchId]);
+    } else {
+      await db.update(
+        'fruit_batches',
+        {
+          'remaining_weight_kg': 0.0,
+          'remaining_crates': 0,
+          'is_closed': 1,
+        },
+        where: 'id = ?',
+        whereArgs: [batchId],
+      );
+    }
+  }
+
+  Future<List<FruitBatch>> getUnsettledDamagedBatchesForVendor(
+      int vendorId) async {
+    final db = await database;
+    final rows = await db.rawQuery('''
+      SELECT b.*, v.name AS vendor_name, v.area AS vendor_area
+      FROM fruit_batches b
+      INNER JOIN vendors v ON v.id = b.vendor_id
+      WHERE b.vendor_id = ?
+        AND b.damage_settlement_id IS NULL
+        AND COALESCE(b.stock_source, 'vendor') != 'purchased'
+        AND (COALESCE(b.damaged_weight_kg, 0) > 0.001 OR COALESCE(b.damaged_crates, 0) > 0)
+      ORDER BY b.received_at DESC, b.id DESC
+    ''', [vendorId]);
+    return rows.map(FruitBatch.fromMap).toList();
   }
 
   // -------------------- CUSTOMERS --------------------
@@ -1676,6 +1786,33 @@ class DatabaseService {
         );
       }
 
+      // Attach unsettled Damage Stock batches for this vendor to this Vendor Settlement Bill
+      final settledBatchIds = settledItems.map((e) => e.batchId).toSet();
+      final dmgRows = await txn.rawQuery('''
+        SELECT b.*, v.name AS vendor_name, v.area AS vendor_area
+        FROM fruit_batches b
+        INNER JOIN vendors v ON v.id = b.vendor_id
+        WHERE b.vendor_id = ?
+          AND b.damage_settlement_id IS NULL
+          AND COALESCE(b.stock_source, 'vendor') != 'purchased'
+          AND (COALESCE(b.damaged_weight_kg, 0) > 0.001 OR COALESCE(b.damaged_crates, 0) > 0)
+        ORDER BY b.received_at ASC, b.id ASC
+      ''', [vendor.id]);
+      var damagedBatches = dmgRows.map(FruitBatch.fromMap).toList();
+      if (onlyItemIds != null && onlyItemIds.isNotEmpty) {
+        damagedBatches = damagedBatches
+            .where((b) => b.id != null && settledBatchIds.contains(b.id))
+            .toList();
+      }
+      if (damagedBatches.isNotEmpty) {
+        final dmgIds = damagedBatches.map((e) => e.id!).toList();
+        final dmgPlaceholders = List.filled(dmgIds.length, '?').join(',');
+        await txn.rawUpdate(
+          'UPDATE fruit_batches SET damage_settlement_id = ? WHERE id IN ($dmgPlaceholders)',
+          [settlementId, ...dmgIds],
+        );
+      }
+
       return VendorSettlement(
         id: settlementId,
         settlementNo: settlement.settlementNo,
@@ -1692,6 +1829,7 @@ class DatabaseService {
         settledAt: settlement.settledAt,
         items: settledItems,
         returns: settledReturns,
+        damagedBatches: damagedBatches,
       );
     });
   }
@@ -1726,13 +1864,22 @@ class DatabaseService {
         WHERE sr.settlement_id = ?
         ORDER BY sr.id ASC
       ''', [stId]);
+      final dmgRows = await db.rawQuery('''
+        SELECT b.*, v.name AS vendor_name, v.area AS vendor_area
+        FROM fruit_batches b
+        INNER JOIN vendors v ON v.id = b.vendor_id
+        WHERE b.damage_settlement_id = ?
+        ORDER BY b.id ASC
+      ''', [stId]);
       final rawItems = itemRows.map(SaleItem.fromMap).toList();
       final rawReturns = retRows.map(SaleReturn.fromMap).toList();
+      final damagedBatches = dmgRows.map(FruitBatch.fromMap).toList();
       final netted = _netVendorItemsAndReturns(rawItems, rawReturns);
       result.add(VendorSettlement.fromMap(
         row,
         items: netted.activeItems,
         returns: netted.postSettlementReturns,
+        damagedBatches: damagedBatches,
       ));
     }
     return result;

@@ -1,3 +1,4 @@
+import 'fruit_batch.dart';
 import 'sale.dart';
 import 'sale_return.dart';
 
@@ -17,6 +18,7 @@ class VendorSettlement {
   final DateTime settledAt;
   final List<SaleItem> items;
   final List<SaleReturn> returns;
+  final List<FruitBatch> damagedBatches;
 
   const VendorSettlement({
     this.id,
@@ -34,6 +36,7 @@ class VendorSettlement {
     required this.settledAt,
     this.items = const [],
     this.returns = const [],
+    this.damagedBatches = const [],
   });
 
   int get totalBoxesSold {
@@ -62,6 +65,7 @@ class VendorSettlement {
     Map<String, dynamic> map, {
     List<SaleItem> items = const [],
     List<SaleReturn> returns = const [],
+    List<FruitBatch> damagedBatches = const [],
   }) {
     return VendorSettlement(
       id: map['id'] as int?,
@@ -79,6 +83,7 @@ class VendorSettlement {
       settledAt: DateTime.parse(map['settled_at'] as String),
       items: items,
       returns: returns,
+      damagedBatches: damagedBatches,
     );
   }
 }

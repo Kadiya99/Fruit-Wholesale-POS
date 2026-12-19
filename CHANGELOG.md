@@ -4,6 +4,36 @@ All notable changes to **Fruit Wholesale POS (Android)** are documented in this 
 
 ---
 
+## [v1.2.3] — 2026-12-19 (Build `1.2.3+14`)
+
+### ✨ New Features & Improvements
+- **Clear Stock (`Add as Damage` or `Remove`) & Damage Stock on Vendor Settlement**:
+  - Removed the old Complete button in **Vendors → Stocks** and replaced it with a **Clear Stock** action offering **Add as Damage** (records damaged KG/boxes & optional reason) or **Remove** (deletes unused stock or clears remaining stock without damage).
+  - Unsettled Vendor **Damage Stock** is automatically shown in the **Vendor Settlement** dialog and printed inside a dedicated **DAMAGE STOCK / නාස්ති තොග** section on the **Vendor Settlement Bill** (SQLite schema bumped to `v8`).
+- **Today's Sale Report Print — Sold Items & Prices**:
+  - Printing **Today's Sale** (and Daily Sales Brief History) in **Reports** now includes an itemized **Sold Items & Prices** breakdown alongside daily totals.
+- **Rename Transport Charge → Other Charge**:
+  - Renamed **Transport Charge / ප්‍රවාහන ගාස්තු** to **Other Charge / වෙනත් ගාස්තු** across POS Billing and receipts.
+- **Auto-Select Single Active Stock in POS Billing**:
+  - When only **1** active stock batch exists, POS Billing now automatically selects it without requiring manual selection.
+- **Exit Confirmation with Backup Before Exit**:
+  - Pressing Back to exit the app now prompts an **Exit Confirmation** dialog featuring a one-tap **Backup Before Exit** button alongside **Exit** and **Cancel**.
+
+### 🐛 UI & Navigation Fixes
+- **Fixed Vendors → Stocks Card Layout & TabBar Clipping**:
+  - Fixed narrow vertically squished fruit titles on Stock cards, enabled scrollable centered TabBar labels so text is never clipped at Medium/Large phone font sizes, and added bottom list clearance so the **Stock In** button never covers the last card.
+- **Fixed "Add to Bill" Button Shifting Left**:
+  - Fixed the total preview row in both Simple Mode and Classic Mode so entering Weight and Unit Price no longer pushes the **Add to Bill** button to the left.
+- **Fixed Classic Mode Payment Mode Labels Shifting Down**:
+  - Replaced the cramped 4-column segmented bar with responsive **2×2 Payment Mode Tiles** (`FittedBox`) so Sinhala & English labels stay crisp and aligned even at Medium/Large phone font settings.
+- **Fixed "Other Payments" Quick Action Redirect**:
+  - Tapping **Other Payments** in Dashboard Quick Actions now navigates to POS Billing and opens the **Other Payments** dialog directly.
+
+### 🔐 Security & Documentation
+- Updated `SECURITY.md` and `README.md` to `v1.2.3` (documenting Backup Before Exit protection & Vendor Damage Stock audit trail).
+
+---
+
 ## [v1.2.2] — 2026-12-17 (Build `1.2.2+13`)
 
 ### ✨ New Features & Improvements

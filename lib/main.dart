@@ -1,6 +1,7 @@
 import 'dart:ui';
 
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_localizations/flutter_localizations.dart' hide GlobalMaterialLocalizations, GlobalCupertinoLocalizations;
 import 'package:provider/provider.dart';
@@ -17,6 +18,8 @@ import 'screens/user_agreement_screen.dart';
 import 'screens/vendors_screen.dart';
 import 'services/app_log_service.dart';
 import 'services/app_update_service.dart';
+import 'services/backup_service.dart';
+import 'services/database_service.dart';
 import 'widgets/shop_logo_avatar.dart';
 import 'widgets/update_dialog.dart';
 
@@ -277,6 +280,86 @@ class _HomeShellState extends State<_HomeShell> {
     setState(() => _currentIndex = index);
   }
 
+  Future<void> _confirmExitApp(BuildContext context) async {
+    final s = context.read<AppState>().strings;
+    bool backingUp = false;
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          icon: const Icon(Icons.exit_to_app, size: 32),
+          title: Text(s.t('ඇප් එකෙන් පිටවන්නද?', 'Exit Fruit Wholesale POS?')),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                s.t(
+                  'පිටවීමට පෙර ඔබේ වෙළඳසැල් දත්ත Backup කිරීමට කැමතිද?',
+                  'Would you like to back up your shop data before exiting?',
+                ),
+              ),
+              if (backingUp) ...[
+                const SizedBox(height: 14),
+                const LinearProgressIndicator(),
+                const SizedBox(height: 6),
+                Text(
+                  s.t('Backup සකසමින් පවතී...', 'Creating backup file...'),
+                  style: Theme.of(ctx).textTheme.bodySmall,
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: backingUp ? null : () => Navigator.pop(ctx, 'cancel'),
+              child: Text(s.cancel),
+            ),
+            FilledButton.tonalIcon(
+              onPressed: backingUp
+                  ? null
+                  : () async {
+                      setDlg(() => backingUp = true);
+                      try {
+                        await BackupService(DatabaseService.instance)
+                            .exportAndShareBackup();
+                        if (ctx.mounted) Navigator.pop(ctx, 'backup_exit');
+                      } catch (e) {
+                        setDlg(() => backingUp = false);
+                        if (ctx.mounted) {
+                          ScaffoldMessenger.of(ctx).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                '${s.t("Backup අසාර්ථකයි", "Backup failed")}: $e',
+                              ),
+                              backgroundColor: Colors.red.shade700,
+                            ),
+                          );
+                        }
+                      }
+                    },
+              icon: const Icon(Icons.backup_outlined, size: 18),
+              label: Text(
+                s.t('Backup කර පිටවන්න', 'Backup Before Exit'),
+              ),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: Theme.of(ctx).colorScheme.error,
+                foregroundColor: Theme.of(ctx).colorScheme.onError,
+              ),
+              onPressed: backingUp ? null : () => Navigator.pop(ctx, 'exit'),
+              child: Text(s.t('පිටවන්න', 'Exit')),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (choice == 'exit' || choice == 'backup_exit') {
+      await SystemNavigator.pop();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
@@ -290,7 +373,17 @@ class _HomeShellState extends State<_HomeShell> {
       const ReportsScreen(),
     ];
 
-    return Scaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        if (_currentIndex != 0) {
+          _setTab(0);
+          return;
+        }
+        await _confirmExitApp(context);
+      },
+      child: Scaffold(
       body: IndexedStack(
         index: _currentIndex,
         children: pages,
@@ -325,6 +418,7 @@ class _HomeShellState extends State<_HomeShell> {
             label: s.navReports,
           ),
         ],
+      ),
       ),
     );
   }

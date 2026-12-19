@@ -43,6 +43,18 @@ class AppState extends ChangeNotifier {
   bool _isCrossSyncBusy = false;
   CrossDeviceRoomInfo? _crossDeviceRoomInfo;
   int _billsSinceLastFirebaseSync = 0;
+  String? _pendingPosAction;
+
+  void requestPosAction(String action) {
+    _pendingPosAction = action;
+    notifyListeners();
+  }
+
+  String? consumePendingPosAction() {
+    final action = _pendingPosAction;
+    _pendingPosAction = null;
+    return action;
+  }
   bool _licenseExpiryNotified = false;
   String _deviceId = '';
   String _appSignatureSha1 = '';
@@ -113,7 +125,7 @@ class AppState extends ChangeNotifier {
     final fbReady = await FirebaseSyncService.ensureInitialized();
     AppLogService.instance.info(
       'System',
-      'App started (v1.2.2)',
+      'App started (v1.2.3)',
       details:
           'DeviceID: $_deviceId | Plan: ${isFullAccess ? 'Full Access' : 'Free Tier'} | Firebase: ${fbReady ? (firebaseProjectId ?? 'Connected') : 'Not configured'}${_appSignatureSha1.isNotEmpty ? ' | SHA-1: $_appSignatureSha1' : ''}',
     );
@@ -1104,6 +1116,24 @@ class AppState extends ChangeNotifier {
     await refreshAll();
     _triggerBackgroundFirebaseSync();
   }
+
+  Future<void> markBatchAsDamage({
+    required int batchId,
+    String damageNotes = '',
+  }) async {
+    await _db.markBatchAsDamage(batchId: batchId, damageNotes: damageNotes);
+    await refreshAll();
+    _triggerBackgroundFirebaseSync();
+  }
+
+  Future<void> clearOrRemoveBatch(int batchId) async {
+    await _db.clearOrRemoveBatch(batchId);
+    await refreshAll();
+    _triggerBackgroundFirebaseSync();
+  }
+
+  Future<List<FruitBatch>> getUnsettledDamagedBatchesForVendor(int vendorId) =>
+      _db.getUnsettledDamagedBatchesForVendor(vendorId);
 
   Future<List<SaleItem>> getUnsettledSaleItemsForVendor(int vendorId) =>
       _db.getUnsettledSaleItemsForVendor(vendorId);

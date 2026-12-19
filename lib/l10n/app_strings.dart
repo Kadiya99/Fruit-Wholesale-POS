@@ -71,7 +71,7 @@ class AppStrings {
   String get commission10 => t('කොමිස් (10%)', 'Commission (10%)');
   String get vendorPayable90 => t('වෙන්ඩර් හිමිකම (90%)', 'Vendor Share (90%)');
   String get laborFee => t('කම්කරු කුලී', 'Labor Charge');
-  String get transportFee => t('ප්‍රවාහන ගාස්තු', 'Transport Charge');
+  String get transportFee => t('වෙනත් ගාස්තු', 'Other Charge');
   String get netPayable => t('ගෙවිය යුතු ශුද්ධ මුදල', 'Net Payable');
   String get settled => t('පියවා ඇත', 'Settled');
   String get unsettled => t('පියවා නැත', 'Unsettled');

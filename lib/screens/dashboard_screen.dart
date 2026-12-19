@@ -574,6 +574,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         );
                         return;
                       }
+                      state.requestPosAction('other_payments');
                       widget.onNavigateTab(1);
                     },
                     icon: Icon(

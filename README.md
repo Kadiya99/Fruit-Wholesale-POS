@@ -1,6 +1,6 @@
-# 🥭 Fruit Wholesale POS — Android (`v1.2.2`)
+# 🥭 Fruit Wholesale POS — Android (`v1.2.3`)
 
-![Version](https://img.shields.io/badge/version-1.2.2-1B7F4B)
+![Version](https://img.shields.io/badge/version-1.2.3-1B7F4B)
 ![Platform](https://img.shields.io/badge/platform-Android-3DDC84)
 ![Flutter](https://img.shields.io/badge/built%20with-Flutter-02569B)
 ![Languages](https://img.shields.io/badge/UI-%E0%B7%83%E0%B7%92%E0%B6%82%E0%B7%84%E0%B6%BD%20%7C%20English-orange)
@@ -13,11 +13,13 @@ An offline-first Android Point-of-Sale (POS) application built for Sri Lankan wh
 ## ✨ Key Features
 
 ### 1. POS Billing (`Simple Mode` & `Classic Mode`) & Commission Engine
-- **Simple Mode POS Billing (`v1.2.2`)**: Toggleable directly from the POS Billing AppBar:
+- **Simple Mode POS Billing (`v1.2.2` – `v1.2.3`)**: Toggleable directly from the POS Billing AppBar:
+  - **Auto-Select Single Stock (`v1.2.3`)**: Automatically selects the stock batch when only 1 active stock batch exists — no manual tap needed.
   - **Popup Batch Picker**: Tap **Select Batch** to choose **Vendor Tiles → Fruit Type Tiles** (auto-selects immediately when a vendor has only 1 stock type).
   - **Default Price By KG**: Price basis defaults to **Per KG** with quick switching to **Per Box** for box stock.
-  - **Additional Charges Popup**: Clean popup dialog for Labor Fee *(Full Access)*, Transport Fee *(Full Access)*, and Discount.
+  - **Additional Charges Popup**: Clean popup dialog for Labor Fee *(Full Access)*, **Other Charge** *(Full Access)*, and Discount.
   - **Pay Now Popup**: 4 visual **Payment Mode Tiles** (**Cash**, **Bank** *[Full Access]*, **Credit**, **Partial**) + **Select Customer** bar + Save & Preview / Save & Print.
+  - **Responsive Classic Mode (`v1.2.3`)**: Spacious 2×2 Payment Mode tiles & non-shifting **Add to Bill** layout designed for Medium/Large system font sizes.
 - **KG & Boxes/Crates Billing**: Sell by KG or Boxes (default Per KG, optional Per Box) with live stock deduction, oversell prevention, and automatic **10% commission / 90% vendor payable** split.
 - **Flexible Payment Modes**:
   - **Cash**, **Bank** *(Full Access, with optional printable Bank Details)*, **Credit**, and **Partial Payment**.
@@ -35,7 +37,8 @@ An offline-first Android Point-of-Sale (POS) application built for Sri Lankan wh
 
 ### 3. Vendors, Stocks & Customers
 - **Simplified Vendor List & Smart Batch IDs**: Click-to-view vendor profiles, quick **+ Add Vendor** and **+ Add Fruit Type** inside Stock In, and automatic `VendorName-MM/DD-NN` batch IDs for both **Vendor Stock** (consignment commission) and **Purchased Stock** (`PUR-...`, 0% commission).
-- **Split & Editable Vendor Settlements** *(Full Access)*: Settle all unsettled stock, split by stock date, or select custom items with checkboxes; edit stock price, commission, or quantity before settling.
+- **Clear Stock (`Add as Damage` or `Remove`) & Damage Stock on Vendor Settlement (`v1.2.3`)**: Replaced the old Complete button with **Clear Stock** — record leftover unsold fruit as **Damage** (automatically itemized in the **Vendor Settlement Bill**) or **Remove** directly.
+- **Split & Editable Vendor Settlements** *(Full Access)*: Settle all unsettled stock, split by stock date, or select custom items with checkboxes; edit stock price, commission, or quantity before settling, with automatic **Damage Stock** section included on settlement receipts.
 - **Customers & Old Credit History**: 3-tab customer ledger (**Old Credit History** *[Full Access]*, **Credit Invoices**, **Payments** + Print History), `#OC-...` opening/old credit entries *(Full Access)*, and **Remove Customer** *(Full Access)* while preserving past bills.
 
 ### 4. Wi-Fi, Bluetooth & USB OTG Thermal Printing
@@ -45,9 +48,9 @@ An offline-first Android Point-of-Sale (POS) application built for Sri Lankan wh
 - **Interactive Test Print Preview**: Adjust **Print Contrast (`0%–100%`)** and **Bill Font Size (`80%–140%`)** live before printing; customize logo scale (`50% / 75% / 100%`), styled bilingual footers, and app branding footer (enabled by default, toggleable for Full Access).
 
 ### 5. Reports & Analytics *(Full Access)*
-- **Daily Sales Report — Every Bill Printable**: Tap any metric for brief history, and tap **any bill, credit payment, item return, or other payment** inside every section to open its full receipt Print/Share Preview (including Customer + Shop copies for Cheque bills). Separately tracks **Bank Sales**, **Cash Credit**, and **Cheque Credit** (with Cheque No).
+- **Daily Sales Report — Sold Items & Prices + Every Bill Printable (`v1.2.3`)**: Printing **Today's Sale** now prints the itemized **Sold Items & Prices** breakdown alongside daily totals. Tap any metric for brief history, and tap **any bill, credit payment, item return, or other payment** inside every section to open its full receipt Print/Share Preview (including Customer + Shop copies for Cheque bills). Separately tracks **Bank Sales**, **Cash Credit**, and **Cheque Credit** (with Cheque No).
 - **Daily Commission**, **Vendor Statement** (brief history on tap), **Customer Outstanding**, and **Purchased Stock History** (`All Dates / Selected Date`).
-- **Interactive Dashboard**: Click any KPI tile for live history; customizable Quick Actions; sortable Recent Bills (`5 / 10 / 20 / Today's Full Bills`).
+- **Interactive Dashboard & Safe Exit (`v1.2.3`)**: Click any KPI tile for live history; customizable Quick Actions (with direct **Other Payments** popup launch); sortable Recent Bills (`5 / 10 / 20 / Today's Full Bills`); and **Exit Confirmation** with a one-tap **Backup Before Exit** button.
 
 ### 6. Cloud Sync, Cross-Device Sync & Verified Backups
 - **Offline JSON Backup & Ownership-Verified Restore** *(All Tiers)*: Portable with **Fruit Wholesale POS Windows** (`.exe` / `.jar`). Checks both **Phone Number** and **Firebase UID** on restore — restores **only when at least one matches** the signed-in account.
@@ -72,7 +75,7 @@ An offline-first Android Point-of-Sale (POS) application built for Sri Lankan wh
 | Wi-Fi, Bluetooth & USB Thermal Printing + Color Logo PNG/PDF Share | ✅ | ✅ |
 | Offline JSON Backup (Phone/UID Verified), Notifications, Logs & Auto-Updater | ✅ | ✅ |
 | Bank Payment Mode, Bank Details, Cheque Payments & Quick Payments | 🔒 | ✅ |
-| Old Credit History, Additional Charges (Labor / Transport) & Remove Customer | 🔒 | ✅ |
+| Old Credit History, Additional Charges (Labor / Other Charge) & Remove Customer | 🔒 | ✅ |
 | Thermal Print Header Image (B&W Print-Only) & Logo Size Scale | 🔒 | ✅ |
 | Clear Shop Sale History (Admin-Authorized) | 🔒 | ✅ |
 | Vendor Settlement, Split Bills & Settlement History | 🔒 | ✅ |

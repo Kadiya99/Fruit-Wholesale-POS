@@ -106,12 +106,16 @@ class _ReportsScreenState extends State<ReportsScreen>
   }) async {
     if (_dailySummary == null) return;
     final state = context.read<AppState>();
+    final soldItems = <SaleItem>[
+      for (final sale in _dateSales) ...sale.items,
+    ];
     final rendered = await ReceiptRenderer.renderDailySalesReportReceipt(
       summary: _dailySummary!,
       settings: state.settings,
       strings: state.strings,
       sectionTitle: sectionTitle,
       detailLines: detailLines,
+      soldItems: detailLines.isEmpty ? soldItems : const [],
     );
     if (!mounted) return;
     await ReceiptPreviewDialog.show(
@@ -172,6 +176,18 @@ class _ReportsScreenState extends State<ReportsScreen>
           printLines.add(
             '${sale.invoiceNo} ${_timeFmt.format(sale.createdAt)} ${sale.customerName} = ${s.currency} ${_money.format(sale.totalAmount)}',
           );
+          for (final it in sale.items) {
+            final fruit = FruitCatalogItem.resolveForLanguage(
+              it.fruitName,
+              state.settings.language,
+            );
+            final qtyStr = it.pricedByBox
+                ? '${it.crates}Bx'
+                : '${it.weightKg.toStringAsFixed(1)}Kg';
+            printLines.add(
+              '  • $fruit (${it.batchCode}): $qtyStr × ${it.unitPrice.toStringAsFixed(0)} = ${_money.format(it.lineTotal)}',
+            );
+          }
           items.add(Card(
             margin: const EdgeInsets.only(bottom: 8),
             child: ListTile(

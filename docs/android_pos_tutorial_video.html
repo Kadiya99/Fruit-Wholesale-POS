@@ -1,0 +1,1251 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Fruit Wholesale POS v1.2.2 (Android) — Interactive "How-To" Video Walkthrough</title>
+<style>
+  :root {
+    --primary: #1B7F4B;
+    --primary-dark: #115732;
+    --bg: #0b1410;
+    --card: #13211a;
+    --border: #233b2e;
+    --text: #eef6f1;
+    --muted: #98b4a4;
+    --accent: #f59e0b;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: radial-gradient(circle at top, #132c1f 0%, var(--bg) 68%);
+    color: var(--text);
+    font-family: 'Segoe UI', 'Nirmala UI', 'Iskoola Pota', system-ui, sans-serif;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 18px 16px 32px;
+  }
+  .topbar {
+    width: 100%;
+    max-width: 1120px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .brand-badge {
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+    background: linear-gradient(135deg, #22c55e, #15803d);
+    display: grid;
+    place-items: center;
+    font-weight: 800;
+    font-size: 18px;
+    color: #fff;
+    box-shadow: 0 4px 14px rgba(27, 127, 75, 0.45);
+  }
+  .brand h1 { font-size: 18px; font-weight: 700; }
+  .brand p { font-size: 12px; color: var(--muted); }
+  .stage-wrap {
+    width: 100%;
+    max-width: 1120px;
+    background: #060b08;
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    overflow: hidden;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+    position: relative;
+  }
+  canvas {
+    width: 100%;
+    height: auto;
+    display: block;
+    aspect-ratio: 16 / 9;
+    background: #0b1410;
+  }
+  .rec-badge {
+    position: absolute;
+    top: 14px;
+    right: 16px;
+    background: rgba(220, 38, 38, 0.92);
+    color: #fff;
+    padding: 6px 12px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 700;
+    display: none;
+    align-items: center;
+    gap: 7px;
+    box-shadow: 0 4px 16px rgba(220, 38, 38, 0.5);
+  }
+  .rec-badge.active { display: flex; }
+  .rec-dot {
+    width: 8px; height: 8px; border-radius: 50%; background: #fff;
+    animation: blink 1s infinite;
+  }
+  @keyframes blink { 0%,100% { opacity: 1; } 50% { opacity: 0.25; } }
+  .controls {
+    width: 100%;
+    max-width: 1120px;
+    margin-top: 14px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .ctrl-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .btn-group { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  button, select {
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: #1b2e24;
+    color: var(--text);
+    padding: 8px 14px;
+    cursor: pointer;
+    transition: 0.15s ease;
+  }
+  button:hover, select:hover { background: #233d2f; border-color: #355e47; }
+  button.primary {
+    background: var(--primary);
+    border-color: #27a362;
+    color: #fff;
+  }
+  button.primary:hover { background: #229659; }
+  button.export-btn {
+    background: linear-gradient(135deg, #f59e0b, #d97706);
+    border-color: #fbbf24;
+    color: #111;
+    font-weight: 700;
+  }
+  button.export-btn:hover { filter: brightness(1.08); }
+  button.export-btn:disabled { opacity: 0.6; cursor: wait; }
+  .scrubber-wrap {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  input[type="range"] {
+    flex: 1;
+    accent-color: #22c55e;
+    cursor: pointer;
+  }
+  .time-lbl {
+    font-variant-numeric: tabular-nums;
+    font-size: 12.5px;
+    color: var(--muted);
+    min-width: 88px;
+    text-align: right;
+  }
+  .scenes-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .scene-pill {
+    font-size: 12px;
+    padding: 6px 10px;
+    border-radius: 999px;
+    background: #122019;
+    border: 1px solid var(--border);
+    color: var(--muted);
+  }
+  .scene-pill.active {
+    background: var(--primary);
+    border-color: #34d399;
+    color: #fff;
+  }
+  .hint-bar {
+    font-size: 12px;
+    color: var(--muted);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px;
+    border-top: 1px solid var(--border);
+    padding-top: 10px;
+  }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="brand">
+    <div class="brand-badge">POS</div>
+    <div>
+      <h1>Fruit Wholesale POS v1.2.2 (Android) — "How-To" Video Walkthrough</h1>
+      <p>Full Customer Guide: Setup → Stock In → Simple Mode POS Billing → Print/Share → Reports &amp; Backup (English + සිංහල)</p>
+    </div>
+  </div>
+  <div class="btn-group">
+    <select id="langSelect" title="Caption Language">
+      <option value="both" selected>Captions: Bilingual (EN + සිංහල)</option>
+      <option value="en">Captions: English Only</option>
+      <option value="si">Captions: සිංහල පමණි</option>
+    </select>
+    <button id="exportBtn" class="export-btn">⬇ Export HD Video (.webm)</button>
+  </div>
+</div>
+
+<div class="stage-wrap">
+  <canvas id="stage" width="1280" height="720"></canvas>
+  <div id="recBadge" class="rec-badge">
+    <span class="rec-dot"></span>
+    <span id="recText">Recording HD Video... 0%</span>
+  </div>
+</div>
+
+<div class="controls">
+  <div class="scrubber-wrap">
+    <div class="btn-group">
+      <button id="playBtn" class="primary">⏸ Pause</button>
+      <button id="restartBtn">⏮ Restart</button>
+      <select id="speedSelect" title="Playback Speed">
+        <option value="0.75">0.75x</option>
+        <option value="1" selected>1.0x</option>
+        <option value="1.25">1.25x</option>
+        <option value="1.5">1.5x</option>
+      </select>
+    </div>
+    <input id="scrubber" type="range" min="0" max="72000" value="0" step="50" />
+    <span id="timeLbl" class="time-lbl">0:00 / 1:12</span>
+  </div>
+
+  <div id="scenesBar" class="scenes-bar"></div>
+
+  <div class="hint-bar">
+    <span>💡 Click <strong>Export HD Video (.webm)</strong> to automatically render &amp; download a clean 1280×720 HD video file for WhatsApp, YouTube, or customer onboarding.</span>
+    <span id="statusMsg">Ready</span>
+  </div>
+</div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('stage');
+  const ctx = canvas.getContext('2d');
+  const W = 1280, H = 720;
+
+  const FONT_UI = "'Segoe UI', 'Nirmala UI', 'Iskoola Pota', sans-serif";
+
+  const SCENES = [
+    {
+      id: 0, dur: 9000, short: '1. Setup',
+      tagEn: 'STEP 1 OF 8 • FIRST LAUNCH',
+      titleEn: 'Quick Setup & Sign-In',
+      titleSi: 'පළමු සැකසුම සහ ලියාපදිංචිය',
+      bulletsEn: [
+        'Accept User Agreement & enter your mobile number',
+        'Auto-activates 7-Day Free Trial (or checks Firebase License)',
+        'Set Shop Name (සිංහල + English) & 10% Commission Rate'
+      ],
+      bulletsSi: [
+        'පරිශීලක ගිවිසුම පිළිගෙන දුරකථන අංකය ඇතුළත් කරන්න',
+        'දින 7 නොමිලේ අත්හදා බැලීම හෝ Firebase බලපත්‍රය ස්වයංක්‍රීයව පරීක්ෂා වේ',
+        'වෙළඳසැලේ නම සහ 10% කොමිස් අනුපාතය සකසන්න'
+      ],
+      capEn: 'Open Fruit Wholesale POS, accept the User Agreement, enter your phone number to activate your 7-day trial, and set your shop profile.',
+      capSi: 'ඇප් එක විවෘත කර ගිවිසුම පිළිගෙන, දුරකථන අංකය ලබා දී ඔබගේ වෙළඳසැලේ විස්තර සකසා ගන්න.'
+    },
+    {
+      id: 1, dur: 8500, short: '2. Dashboard',
+      tagEn: 'STEP 2 OF 8 • LIVE OVERVIEW',
+      titleEn: 'Interactive Dashboard',
+      titleSi: 'සජීවී පාලන පුවරුව (Dashboard)',
+      bulletsEn: [
+        'Tap any KPI card (Today Sales, Cash, Credit) for instant history',
+        'Customize Quick Actions & Recent Bills count in Settings',
+        'Returned bills auto-hide; settled credits auto-update'
+      ],
+      bulletsSi: [
+        'ඕනෑම KPI කාඩ්පතක් මත තට්ටු කර එදිනෙදා ඉතිහාසය බලන්න',
+        'Quick Actions සහ Recent Bills ප්‍රමාණය Settings වලින් සකසන්න',
+        'ආපසු ලැබුණු බිල් ඉවත් වන අතර ගෙවූ ණය ස්වයංක්‍රීයව යාවත්කාලීන වේ'
+      ],
+      capEn: 'Your Dashboard shows real-time sales, cash in hand, credit given, and recent bills. Tap any tile to inspect its history.',
+      capSi: 'අද දින විකුණුම්, අතේ ඇති මුදල්, ලබා දුන් ණය සහ මෑත බිල්පත් Dashboard එකෙන් සජීවීව බලාගන්න.'
+    },
+    {
+      id: 2, dur: 9000, short: '3. Stock In',
+      tagEn: 'STEP 3 OF 8 • VENDORS & STOCKS',
+      titleEn: 'Add Vendors & Stock In',
+      titleSi: 'වෙන්ඩර්වරුන් සහ තොග ඇතුළත් කිරීම',
+      bulletsEn: [
+        'Open Vendors → tap Stock In (Vendor Stock or Purchased Stock)',
+        'Add new Vendor or Fruit Type right inside the Stock In form',
+        'Auto Batch IDs: UG-12/17-01 (Vendor) or PUR-12/17-01 (Purchased)'
+      ],
+      bulletsSi: [
+        'Vendors වෙත ගොස් Stock In (Vendor Stock හෝ Purchased Stock) තෝරන්න',
+        'Stock In තුළින්ම නව වෙන්ඩර් හෝ පළතුරු වර්ගයක් එක් කළ හැක',
+        'Batch ID ස්වයංක්‍රීයව සැකසේ (උදා: UG-12/17-01)'
+      ],
+      capEn: 'Go to Vendors and tap Stock In. Choose Vendor Stock (10% commission) or Purchased Stock (0%), pick fruit & quantity, and save.',
+      capSi: 'Vendors වෙත ගොස් Stock In තෝරා, වෙන්ඩර් තොග හෝ මිලදී ගත් තොග ඇතුළත් කර සුරකින්න.'
+    },
+    {
+      id: 3, dur: 10000, short: '4. Simple POS',
+      tagEn: 'STEP 4 OF 8 • NEW IN v1.2.2',
+      titleEn: 'Simple Mode POS Billing',
+      titleSi: 'සරල POS බිල්පත් ක්‍රමය (Simple Mode)',
+      bulletsEn: [
+        'Tap ⚡ Simple toggle in POS Billing AppBar for fast checkout',
+        'Tap Select Batch → Vendor Tiles → Fruit Type (auto-selects if 1)',
+        'Price By defaults to Per KG (switch to Per Box anytime)'
+      ],
+      bulletsSi: [
+        'ඉහළ තීරුවෙන් ⚡ Simple බොත්තම ඔබා සරල බිල්පත් ක්‍රමයට මාරු වන්න',
+        'Select Batch තට්ටු කර වෙන්ඩර් → පළතුරු වර්ගය තෝරන්න',
+        'මිල ගණනය ස්වයංක්‍රීයව Per KG ලෙස සැකසේ (Box ද තේරිය හැක)'
+      ],
+      capEn: 'Switch to Simple Mode in POS Billing. Tap Select Batch to pick Vendor and Fruit tiles, enter KG & unit price, and tap Add to Bill.',
+      capSi: 'Simple Mode හිදී Select Batch ඔබා වෙන්ඩර් සහ පළතුරු තෝරා, බර (Kg) හා මිල දමා බිලට එක් කරන්න.'
+    },
+    {
+      id: 4, dur: 10000, short: '5. Pay Now',
+      tagEn: 'STEP 5 OF 8 • CHECKOUT POPUPS',
+      titleEn: 'Charges & Pay Now Popup',
+      titleSi: 'අමතර ගාස්තු සහ Pay Now පියවීම',
+      bulletsEn: [
+        'Tap Additional Charges popup for Labor, Transport & Discount',
+        'Tap Pay Now → pick 1 of 4 tiles: Cash, Bank, Credit, or Partial',
+        'Search Customer or + Add New (Temporary or Permanent)'
+      ],
+      bulletsSi: [
+        'කම්කරු, ප්‍රවාහන ගාස්තු හෝ වට්ටම් සඳහා Additional Charges තෝරන්න',
+        'Pay Now ඔබා Cash, Bank, Credit හෝ Partial ටයිල් 4න් එකක් තෝරන්න',
+        'ගැනුම්කරු තෝරන්න හෝ තාවකාලික/ස්ථිර නව ගැනුම්කරුවෙක් එක් කරන්න'
+      ],
+      capEn: 'Add optional charges or discount, then tap Pay Now. Pick Cash, Bank, Credit (with Cheque for Pro), or Partial, choose customer, and complete.',
+      capSi: 'අමතර ගාස්තු හෝ වට්ටම් එක් කර Pay Now ඔබන්න. ගෙවීම් ක්‍රමය සහ ගැනුම්කරු තෝරා බිල අවසන් කරන්න.'
+    },
+    {
+      id: 5, dur: 9000, short: '6. Print & Share',
+      tagEn: 'STEP 6 OF 8 • RECEIPTS & ALERTS',
+      titleEn: 'Print, Share PNG/PDF & Alerts',
+      titleSi: 'මුද්‍රණය, PNG/PDF බෙදාගැනීම සහ දැනුම්දීම්',
+      bulletsEn: [
+        'Print over Wi-Fi, Bluetooth, or USB OTG (B&W Header — Pro)',
+        'Share PNG or Share PDF automatically uses Color Company Logo',
+        'Instant Android notification on Bill Release & 3-day License Expiry'
+      ],
+      bulletsSi: [
+        'Wi-Fi, Bluetooth හෝ USB මගින් බිල්පත මුද්‍රණය කරන්න',
+        'PNG හෝ PDF බෙදාගන්නා විට වර්ණ ආයතන ලාංඡනය ශීර්ෂයට එක් වේ',
+        'බිල නිකුත් වූ විගස සහ බලපත්‍රය දින 3කට පෙර දැනුම්දීම් ලැබේ'
+      ],
+      capEn: 'Print crisp Sinhala/English bills on 58mm or 80mm printers, or share as PNG/PDF with your color Company Logo. Instant notifications confirm every bill.',
+      capSi: '58mm හෝ 80mm ප්‍රින්ටරයෙන් මුද්‍රණය කරන්න, නැතහොත් වර්ණ ලාංඡනය සහිතව PNG/PDF බෙදාගන්න.'
+    },
+    {
+      id: 6, dur: 8000, short: '7. Credit & Returns',
+      tagEn: 'STEP 7 OF 8 • DAILY OPERATIONS',
+      titleEn: 'Settle Credit, Payments & Returns',
+      titleSi: 'ණය පියවීම, වෙනත් ගෙවීම් සහ ආපසු භාරගැනීම',
+      bulletsEn: [
+        'Settle Credit updates customer balance & Recent Bills live',
+        'Other Payments saves quietly — print vouchers from History',
+        'Item Returns restock batches & auto-net Vendor Settlements'
+      ],
+      bulletsSi: [
+        'Settle Credit මගින් ණය ගෙවූ විට Recent Bills ස්වයංක්‍රීයව යාවත්කාලීන වේ',
+        'Other Payments සුරැකී, අවශ්‍ය විට History වෙතින් මුද්‍රණය කළ හැක',
+        'භාණ්ඩ ආපසු භාරගත් විට තොගය සහ වෙන්ඩර් ගිණුම් ස්වයංක්‍රීයව සැකසේ'
+      ],
+      capEn: 'Record customer credit payments, log daily Other Payments (print anytime from History), and process KG/Box returns cleanly.',
+      capSi: 'ණය පියවීම්, වෙනත් ගෙවීම් (History මගින් මුද්‍රණය) සහ භාණ්ඩ ආපසු භාරගැනීම් පහසුවෙන් සිදු කරන්න.'
+    },
+    {
+      id: 7, dur: 8500, short: '8. Reports & Sync',
+      tagEn: 'STEP 8 OF 8 • ANALYTICS & BACKUP',
+      titleEn: 'Reports, Cloud Sync & Security',
+      titleSi: 'වාර්තා, Cloud Sync සහ ආරක්ෂාව',
+      bulletsEn: [
+        'Daily Sales Report: tap ANY bill to open its Print Output',
+        'Separate Cash Credit & Cheque Credit histories + PDF export',
+        'Firebase Auto-Sync, Cross-Device Sync & Phone/UID Verified Backup'
+      ],
+      bulletsSi: [
+        'Daily Sales Report හි ඕනෑම බිල්පතක් තට්ටු කර මුද්‍රණ පෙරදසුන බලන්න',
+        'Cash Credit සහ Cheque Credit වෙන වෙනම බලාගන්න',
+        'Firebase Sync, Cross-Device Sync සහ Phone/UID ආරක්ෂිත Offline Backup'
+      ],
+      capEn: 'Review Daily Sales, Commission & Vendor Statements, tap any bill in Reports to reprint, and stay protected with Cloud Sync & verified offline backups.',
+      capSi: 'දෛනික වාර්තා වල ඕනෑම බිලක් මුද්‍රණය කරන්න, Firebase හා Google Drive Backup මගින් දත්ත සුරකින්න.'
+    }
+  ];
+
+  const TOTAL_DUR = SCENES.reduce((a, b) => a + b.dur, 0);
+  const scrubber = document.getElementById('scrubber');
+  scrubber.max = TOTAL_DUR;
+
+  const scenesBar = document.getElementById('scenesBar');
+  const sceneButtons = SCENES.map((sc, idx) => {
+    const b = document.createElement('button');
+    b.className = 'scene-pill';
+    b.textContent = sc.short;
+    b.onclick = () => {
+      elapsedMs = sceneStart(idx);
+      scrubber.value = Math.floor(elapsedMs);
+      drawFrame(elapsedMs);
+    };
+    scenesBar.appendChild(b);
+    return b;
+  });
+
+  let elapsedMs = 0;
+  let playing = true;
+  let lastTs = null;
+  let speed = 1.0;
+  let langMode = 'both';
+  let isRecording = false;
+  let mediaRecorder = null;
+  let recordedChunks = [];
+
+  const playBtn = document.getElementById('playBtn');
+  const restartBtn = document.getElementById('restartBtn');
+  const speedSelect = document.getElementById('speedSelect');
+  const langSelect = document.getElementById('langSelect');
+  const exportBtn = document.getElementById('exportBtn');
+  const recBadge = document.getElementById('recBadge');
+  const recText = document.getElementById('recText');
+  const timeLbl = document.getElementById('timeLbl');
+  const statusMsg = document.getElementById('statusMsg');
+
+  function sceneStart(idx) {
+    let t = 0;
+    for (let i = 0; i < idx; i++) t += SCENES[i].dur;
+    return t;
+  }
+
+  function getSceneAt(ms) {
+    let acc = 0;
+    for (let i = 0; i < SCENES.length; i++) {
+      if (ms < acc + SCENES[i].dur || i === SCENES.length - 1) {
+        const local = Math.max(0, Math.min(SCENES[i].dur, ms - acc));
+        return { scene: SCENES[i], idx: i, local, p: local / SCENES[i].dur };
+      }
+      acc += SCENES[i].dur;
+    }
+    return { scene: SCENES[0], idx: 0, local: 0, p: 0 };
+  }
+
+  function fmtTime(ms) {
+    const sec = Math.floor(ms / 1000);
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return `${m}:${String(s).padStart(2, '0')}`;
+  }
+
+  function roundRect(x, y, w, h, r, fill, stroke, lw = 1) {
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, r);
+    if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+    if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.stroke(); }
+  }
+
+  function easeOut(t) { return 1 - Math.pow(1 - Math.max(0, Math.min(1, t)), 3); }
+
+  function drawWrapped(text, x, y, maxW, lineH, font, color, align = 'left') {
+    ctx.font = font;
+    ctx.fillStyle = color;
+    ctx.textAlign = align;
+    ctx.textBaseline = 'top';
+    const words = text.split(' ');
+    let line = '';
+    let cy = y;
+    for (let i = 0; i < words.length; i++) {
+      const test = line ? line + ' ' + words[i] : words[i];
+      if (ctx.measureText(test).width > maxW && line) {
+        ctx.fillText(line, x, cy);
+        line = words[i];
+        cy += lineH;
+      } else {
+        line = test;
+      }
+    }
+    if (line) ctx.fillText(line, x, cy);
+    return cy + lineH;
+  }
+
+  function drawTapRipple(x, y, progress) {
+    if (progress < 0 || progress > 1) return;
+    const r = 10 + progress * 26;
+    const alpha = Math.max(0, 1 - progress);
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(245, 158, 11, ${alpha})`;
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(x, y, 7, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(251, 191, 36, ${Math.min(1, alpha * 1.3)})`;
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawPhoneShell(px, py, pw, ph, appBarTitle, activeNavIdx, renderBody) {
+    // Drop shadow
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,0.65)';
+    ctx.shadowBlur = 34;
+    ctx.shadowOffsetY = 14;
+    roundRect(px, py, pw, ph, 34, '#0c110e', '#354b3e', 3);
+    ctx.restore();
+
+    // Inner screen
+    const sx = px + 11, sy = py + 11, sw = pw - 22, sh = ph - 22;
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(sx, sy, sw, sh, 24);
+    ctx.clip();
+
+    // Light Material 3 surface background
+    ctx.fillStyle = '#f3f7f4';
+    ctx.fillRect(sx, sy, sw, sh);
+
+    // Android status bar
+    ctx.fillStyle = '#145f38';
+    ctx.fillRect(sx, sy, sw, 26);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `600 11px ${FONT_UI}`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('9:41', sx + 16, sy + 13);
+    ctx.textAlign = 'right';
+    ctx.fillText('5G  100%', sx + sw - 14, sy + 13);
+    // Camera punch hole
+    ctx.beginPath();
+    ctx.arc(sx + sw / 2, sy + 13, 5, 0, Math.PI * 2);
+    ctx.fillStyle = '#090d0b';
+    ctx.fill();
+
+    // AppBar
+    ctx.fillStyle = '#1B7F4B';
+    ctx.fillRect(sx, sy + 26, sw, 46);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `700 15px ${FONT_UI}`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(appBarTitle, sx + 16, sy + 49);
+
+    // Body content
+    const bodyY = sy + 72;
+    const bodyH = activeNavIdx >= 0 ? sh - 72 - 52 : sh - 72;
+    renderBody(sx, bodyY, sw, bodyH);
+
+    // Bottom Navigation Bar
+    if (activeNavIdx >= 0) {
+      const navY = sy + sh - 52;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(sx, navY, sw, 52);
+      ctx.strokeStyle = '#dce6df';
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(sx, navY); ctx.lineTo(sx + sw, navY); ctx.stroke();
+
+      const navLabels = ['Home', 'POS', 'Vendors', 'Cust', 'Reports'];
+      const colW = sw / navLabels.length;
+      navLabels.forEach((lbl, i) => {
+        const cx = sx + colW * i + colW / 2;
+        const active = i === activeNavIdx;
+        if (active) {
+          roundRect(cx - 24, navY + 6, 48, 22, 11, '#d1fae5');
+        }
+        ctx.fillStyle = active ? '#15803d' : '#64748b';
+        ctx.font = `${active ? '700' : '500'} 10px ${FONT_UI}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(lbl, cx, navY + 38);
+        ctx.beginPath();
+        ctx.arc(cx, navY + 17, 5, 0, Math.PI * 2);
+        ctx.fillStyle = active ? '#15803d' : '#94a3b8';
+        ctx.fill();
+      });
+    }
+
+    ctx.restore();
+  }
+
+  function renderPhoneScene(idx, p, px, py, pw, ph) {
+    if (idx === 0) {
+      // Scene 1: Setup & Phone Sign-In
+      drawPhoneShell(px, py, pw, ph, 'Fruit Wholesale POS v1.2.2', -1, (sx, by, sw, bh) => {
+        // Brand badge
+        roundRect(sx + sw / 2 - 36, by + 18, 72, 72, 20, '#1B7F4B');
+        ctx.fillStyle = '#fff';
+        ctx.font = `800 22px ${FONT_UI}`;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('POS', sx + sw / 2, by + 54);
+
+        ctx.fillStyle = '#0f291c';
+        ctx.font = `700 16px ${FONT_UI}`;
+        ctx.fillText('Welcome / ආයුබෝවන්', sx + sw / 2, by + 110);
+
+        // Card 1: Phone Sign-In
+        roundRect(sx + 14, by + 132, sw - 28, 128, 14, '#ffffff', '#d8e5dd', 1);
+        ctx.textAlign = 'left'; ctx.fillStyle = '#475569';
+        ctx.font = `600 11px ${FONT_UI}`;
+        ctx.fillText('Mobile Number / දුරකථන අංකය', sx + 26, by + 150);
+        roundRect(sx + 26, by + 162, sw - 52, 34, 8, '#f8fafc', '#1B7F4B', 1.5);
+        ctx.fillStyle = '#0f172a'; ctx.font = `700 14px ${FONT_UI}`;
+        const phoneStr = '+94 75 075 0651'.slice(0, Math.floor(easeOut(p * 1.8) * 15));
+        ctx.fillText(phoneStr, sx + 36, by + 179);
+
+        roundRect(sx + 26, by + 206, sw - 52, 38, 10, '#1B7F4B');
+        ctx.fillStyle = '#ffffff'; ctx.font = `700 13px ${FONT_UI}`; ctx.textAlign = 'center';
+        ctx.fillText('Check License & Continue', sx + sw / 2, by + 225);
+
+        // Card 2: Trial Unlocked Banner
+        if (p > 0.45) {
+          const a = easeOut((p - 0.45) / 0.25);
+          ctx.save(); ctx.globalAlpha = a;
+          roundRect(sx + 14, by + 276, sw - 28, 86, 14, '#dcfce7', '#16a34a', 1.5);
+          ctx.textAlign = 'left'; ctx.fillStyle = '#14532d';
+          ctx.font = `700 13px ${FONT_UI}`;
+          ctx.fillText('✓ 7-Day Free Trial Activated!', sx + 26, by + 298);
+          ctx.font = `500 11.5px ${FONT_UI}`;
+          ctx.fillText('Shop: ලංකා පළතුරු හෝල්සේල්', sx + 26, by + 320);
+          ctx.fillText('Commission: 10% • Paper: 80mm', sx + 26, by + 340);
+          ctx.restore();
+        }
+        drawTapRipple(sx + sw / 2, by + 225, (p - 0.35) / 0.22);
+      });
+    } else if (idx === 1) {
+      // Scene 2: Dashboard
+      drawPhoneShell(px, py, pw, ph, 'ලංකා පළතුරු හෝල්සේල්', 0, (sx, by, sw, bh) => {
+        const kpis = [
+          ['Today Sales', 'Rs. 142,500', '#1B7F4B'],
+          ['Cash in Hand', 'Rs. 98,200', '#0284c7'],
+          ['Credit Given', 'Rs. 44,300', '#d97706'],
+          ['Commission (10%)', 'Rs. 14,250', '#7c3aed']
+        ];
+        kpis.forEach((k, i) => {
+          const col = i % 2, row = Math.floor(i / 2);
+          const cw = (sw - 36) / 2;
+          const cx = sx + 14 + col * (cw + 8);
+          const cy = by + 12 + row * 74;
+          const hl = i === 0 && p > 0.35 && p < 0.7;
+          roundRect(cx, cy, cw, 64, 12, '#ffffff', hl ? '#f59e0b' : '#dce6df', hl ? 2.5 : 1);
+          ctx.fillStyle = '#64748b'; ctx.font = `600 10.5px ${FONT_UI}`; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+          ctx.fillText(k[0], cx + 10, cy + 10);
+          ctx.fillStyle = k[2]; ctx.font = `800 15px ${FONT_UI}`;
+          ctx.fillText(k[1], cx + 10, cy + 32);
+        });
+
+        // Quick Actions
+        ctx.fillStyle = '#1e293b'; ctx.font = `700 12px ${FONT_UI}`; ctx.textAlign = 'left';
+        ctx.fillText('Quick Actions', sx + 14, by + 170);
+        const qas = ['+ New Sale', 'Stock In', 'Settle Credit'];
+        qas.forEach((q, i) => {
+          const bw = (sw - 40) / 3;
+          roundRect(sx + 14 + i * (bw + 6), by + 190, bw, 32, 8, i === 0 ? '#1B7F4B' : '#e2f2e9');
+          ctx.fillStyle = i === 0 ? '#fff' : '#14532d';
+          ctx.font = `700 10.5px ${FONT_UI}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.fillText(q, sx + 14 + i * (bw + 6) + bw / 2, by + 206);
+        });
+
+        // Recent Bills
+        ctx.fillStyle = '#1e293b'; ctx.font = `700 12px ${FONT_UI}`; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+        ctx.fillText('Recent Bills (Auto-Updated)', sx + 14, by + 236);
+        const bills = [
+          ['#INV-10042', 'Nimal Fruits', 'Rs. 6,000', 'SETTLED', '#16a34a'],
+          ['#INV-10041', 'Walk-in Customer', 'Rs. 12,400', 'CASH', '#0284c7'],
+          ['#INV-10040', 'Kasun Mart', 'Rs. 18,500', 'DUE', '#d97706']
+        ];
+        bills.forEach((b, i) => {
+          const ry = by + 258 + i * 54;
+          roundRect(sx + 14, ry, sw - 28, 46, 10, '#ffffff', '#e2e8f0', 1);
+          ctx.textAlign = 'left'; ctx.fillStyle = '#0f172a'; ctx.font = `700 12px ${FONT_UI}`;
+          ctx.fillText(`${b[0]} • ${b[1]}`, sx + 24, ry + 8);
+          ctx.fillStyle = b[4]; ctx.font = `700 10px ${FONT_UI}`;
+          ctx.fillText(b[3], sx + 24, ry + 26);
+          ctx.textAlign = 'right'; ctx.fillStyle = '#0f172a'; ctx.font = `700 12.5px ${FONT_UI}`;
+          ctx.fillText(b[2], sx + sw - 24, ry + 15);
+        });
+
+        drawTapRipple(sx + 80, by + 44, (p - 0.3) / 0.25);
+      });
+    } else if (idx === 2) {
+      // Scene 3: Vendors & Stock In
+      drawPhoneShell(px, py, pw, ph, 'Vendors & Stocks', 2, (sx, by, sw, bh) => {
+        // Stock Source selector
+        roundRect(sx + 14, by + 12, sw - 28, 348, 14, '#ffffff', '#d8e5dd', 1);
+        ctx.fillStyle = '#0f291c'; ctx.font = `700 14px ${FONT_UI}`; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+        ctx.fillText('Stock In / තොග භාරගැනීම', sx + 26, by + 24);
+
+        // Two pill buttons
+        const hw = (sw - 60) / 2;
+        roundRect(sx + 26, by + 52, hw, 34, 9, '#1B7F4B');
+        ctx.fillStyle = '#fff'; ctx.font = `700 11.5px ${FONT_UI}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('Vendor Stock (10%)', sx + 26 + hw / 2, by + 69);
+
+        roundRect(sx + 34 + hw, by + 52, hw, 34, 9, '#eef4f0', '#cbd5e1', 1);
+        ctx.fillStyle = '#334155';
+        ctx.fillText('Purchased (0%)', sx + 34 + hw + hw / 2, by + 69);
+
+        const fields = [
+          ['Vendor', 'UG — Kandy   [+ Add Vendor]'],
+          ['Fruit Type', 'අඹ / Mango   [+ Add Fruit]'],
+          ['Auto Batch ID', 'UG-12/17-01'],
+          ['Stock Quantity', '120.0 Kg  (Unit: KG)']
+        ];
+        fields.forEach((f, i) => {
+          const fy = by + 98 + i * 52;
+          ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+          ctx.fillStyle = '#64748b'; ctx.font = `600 10.5px ${FONT_UI}`;
+          ctx.fillText(f[0], sx + 26, fy);
+          roundRect(sx + 26, fy + 15, sw - 52, 30, 8, '#f8fafc', i === 2 ? '#1B7F4B' : '#cbd5e1', 1);
+          ctx.fillStyle = '#0f172a'; ctx.font = `700 12px ${FONT_UI}`; ctx.textBaseline = 'middle';
+          ctx.fillText(f[1], sx + 36, fy + 30);
+        });
+
+        roundRect(sx + 26, by + 312, sw - 52, 36, 10, '#1B7F4B');
+        ctx.fillStyle = '#ffffff'; ctx.font = `700 13px ${FONT_UI}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('Save Stock Batch', sx + sw / 2, by + 330);
+
+        if (p > 0.65) {
+          roundRect(sx + 20, by + 372, sw - 40, 38, 10, '#14532d');
+          ctx.fillStyle = '#ffffff'; ctx.font = `600 12px ${FONT_UI}`;
+          ctx.fillText('✓ Saved UG-12/17-01 (120 Kg Mango)', sx + sw / 2, by + 391);
+        }
+        drawTapRipple(sx + sw / 2, by + 330, (p - 0.52) / 0.2);
+      });
+    } else if (idx === 3) {
+      // Scene 4: Simple Mode POS Billing + Vendor -> Fruit Popup + Default KG
+      drawPhoneShell(px, py, pw, ph, 'POS Billing    [⚡ Simple]', 1, (sx, by, sw, bh) => {
+        // Select Batch button
+        roundRect(sx + 14, by + 12, sw - 28, 56, 12, '#dcfce7', '#1B7F4B', 2);
+        ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+        ctx.fillStyle = '#14532d'; ctx.font = `700 13.5px ${FONT_UI}`;
+        ctx.fillText(p < 0.45 ? 'Tap to Select Batch (Vendor → Fruit)' : 'අඹ / Mango  •  UG-12/17-01', sx + 26, by + 22);
+        ctx.fillStyle = '#166534'; ctx.font = `500 11px ${FONT_UI}`;
+        ctx.fillText(p < 0.45 ? '4 vendors with active stock' : 'UG (Kandy) • Remaining: 120.0 Kg', sx + 26, by + 43);
+
+        // Price By KG (Default) / Box segmented toggle
+        ctx.fillStyle = '#475569'; ctx.font = `600 11px ${FONT_UI}`;
+        ctx.fillText('Price By (Default: KG)', sx + 14, by + 78);
+        const bw = (sw - 34) / 2;
+        roundRect(sx + 14, by + 95, bw, 32, 9, '#1B7F4B');
+        ctx.fillStyle = '#fff'; ctx.font = `700 12px ${FONT_UI}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('✓ Per KG (Default)', sx + 14 + bw / 2, by + 111);
+        roundRect(sx + 20 + bw, by + 95, bw, 32, 9, '#e2e8f0');
+        ctx.fillStyle = '#475569';
+        ctx.fillText('Per Box', sx + 20 + bw + bw / 2, by + 111);
+
+        // Weight & Price fields
+        roundRect(sx + 14, by + 138, bw, 40, 8, '#ffffff', '#cbd5e1', 1);
+        roundRect(sx + 20 + bw, by + 138, bw, 40, 8, '#ffffff', '#cbd5e1', 1);
+        ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+        ctx.fillStyle = '#64748b'; ctx.font = `600 9.5px ${FONT_UI}`;
+        ctx.fillText('Weight (Kg)', sx + 22, by + 142);
+        ctx.fillText('Unit Price (Rs.)', sx + 28 + bw, by + 142);
+        ctx.fillStyle = '#0f172a'; ctx.font = `700 14px ${FONT_UI}`;
+        ctx.fillText(p > 0.5 ? '25.0' : '', sx + 22, by + 157);
+        ctx.fillText(p > 0.58 ? '240' : '', sx + 28 + bw, by + 157);
+
+        // Total & Add to Bill
+        ctx.fillStyle = '#0f291c'; ctx.font = `700 14px ${FONT_UI}`; ctx.textBaseline = 'middle';
+        ctx.fillText(p > 0.58 ? 'Total: Rs. 6,000.00' : 'Total: Rs. 0.00', sx + 14, by + 204);
+        roundRect(sx + sw - 134, by + 188, 120, 34, 10, '#1B7F4B');
+        ctx.fillStyle = '#fff'; ctx.font = `700 12px ${FONT_UI}`; ctx.textAlign = 'center';
+        ctx.fillText('+ Add to Bill', sx + sw - 74, by + 205);
+
+        // Cart preview
+        roundRect(sx + 14, by + 234, sw - 28, 108, 12, '#ffffff', '#dce6df', 1);
+        ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillStyle = '#0f172a'; ctx.font = `700 12px ${FONT_UI}`;
+        ctx.fillText(p > 0.72 ? 'Bill Items (1)   •   Rs. 6,000.00' : 'Bill Items (0)', sx + 24, by + 244);
+        if (p > 0.72) {
+          ctx.fillStyle = '#14532d'; ctx.font = `700 12.5px ${FONT_UI}`;
+          ctx.fillText('අඹ / Mango (UG-12/17-01)', sx + 24, by + 272);
+          ctx.fillStyle = '#64748b'; ctx.font = `500 11px ${FONT_UI}`;
+          ctx.fillText('25.00 Kg × Rs. 240.00/Kg', sx + 24, by + 292);
+          ctx.textAlign = 'right'; ctx.fillStyle = '#1B7F4B'; ctx.font = `700 13px ${FONT_UI}`;
+          ctx.fillText('Rs. 6,000.00', sx + sw - 24, by + 282);
+        }
+
+        // Bottom Simple Checkout bar
+        roundRect(sx + 14, by + 354, 104, 42, 10, '#ffffff', '#1B7F4B', 1.5);
+        ctx.fillStyle = '#1B7F4B'; ctx.font = `700 11.5px ${FONT_UI}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('Charges', sx + 66, by + 375);
+        roundRect(sx + 126, by + 354, sw - 140, 42, 10, '#1B7F4B');
+        ctx.fillStyle = '#ffffff'; ctx.font = `700 13px ${FONT_UI}`;
+        ctx.fillText('Pay Now • Rs. 6,000', sx + 126 + (sw - 140) / 2, by + 375);
+
+        // Popup modal (Vendor -> Fruit Tiles) between p 0.14 and 0.45
+        if (p > 0.14 && p < 0.46) {
+          ctx.fillStyle = 'rgba(0,0,0,0.48)';
+          ctx.fillRect(sx, by, sw, bh);
+          roundRect(sx + 18, by + 64, sw - 36, 250, 16, '#ffffff');
+          ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+          ctx.fillStyle = '#0f291c'; ctx.font = `700 14px ${FONT_UI}`;
+          const showFruit = p > 0.30;
+          ctx.fillText(showFruit ? '2. UG — Select Fruit Type' : '1. Select Vendor', sx + 32, by + 80);
+          const tiles = showFruit
+            ? [['අඹ / Mango', 'UG-12/17-01 • 120 Kg'], ['පේර / Guava', 'UG-12/17-02 • 45 Kg']]
+            : [['UG (Kandy)', '2 stock types'], ['Saman', '1 type (Auto)'], ['Ruwan', '3 stock types'], ['Purchased', '1 type (Auto)']];
+          tiles.forEach((t, ti) => {
+            const col = ti % 2, row = Math.floor(ti / 2);
+            const tw = (sw - 76) / 2;
+            const tx = sx + 32 + col * (tw + 10);
+            const ty = by + 114 + row * 72;
+            const picked = ti === 0 && ((showFruit && p > 0.37) || (!showFruit && p > 0.24));
+            roundRect(tx, ty, tw, 60, 12, picked ? '#1B7F4B' : '#eef6f1', '#1B7F4B', picked ? 2 : 1);
+            ctx.fillStyle = picked ? '#fff' : '#0f291c'; ctx.font = `700 12.5px ${FONT_UI}`;
+            ctx.fillText(t[0], tx + 10, ty + 12);
+            ctx.fillStyle = picked ? '#d1fae5' : '#475569'; ctx.font = `500 10px ${FONT_UI}`;
+            ctx.fillText(t[1], tx + 10, ty + 34);
+          });
+        }
+        drawTapRipple(sx + sw - 74, by + 205, (p - 0.65) / 0.16);
+      });
+    } else if (idx === 4) {
+      // Scene 5: Pay Now Popup (4 Payment Mode Tiles + Select Customer)
+      drawPhoneShell(px, py, pw, ph, 'POS Billing    [⚡ Simple]', 1, (sx, by, sw, bh) => {
+        // Dimmed background
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.42)';
+        ctx.fillRect(sx, by, sw, bh);
+
+        // Pay Now Modal
+        roundRect(sx + 14, by + 16, sw - 28, 392, 16, '#ffffff', '#1B7F4B', 1.5);
+        ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+        ctx.fillStyle = '#0f172a'; ctx.font = `700 15px ${FONT_UI}`;
+        ctx.fillText('Pay Now / දැන් ගෙවන්න', sx + 28, by + 30);
+        ctx.textAlign = 'right'; ctx.fillStyle = '#1B7F4B'; ctx.font = `800 15px ${FONT_UI}`;
+        ctx.fillText('Rs. 6,000.00', sx + sw - 28, by + 30);
+
+        // 4 Payment Mode Tiles (2x2 Grid)
+        const modes = [
+          ['Cash', 'මුදල්', p < 0.35],
+          ['Bank (Pro)', 'බැංකු', p >= 0.35 && p < 0.55],
+          ['Credit', 'ණය', p >= 0.55 && p < 0.75],
+          ['Partial', 'අර්ධ', p >= 0.75]
+        ];
+        const tw = (sw - 68) / 2;
+        modes.forEach((m, mi) => {
+          const col = mi % 2, row = Math.floor(mi / 2);
+          const tx = sx + 28 + col * (tw + 10);
+          const ty = by + 62 + row * 62;
+          const active = m[2];
+          roundRect(tx, ty, tw, 52, 12, active ? '#1B7F4B' : '#f1f5f9', active ? '#15803d' : '#cbd5e1', active ? 2 : 1);
+          ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.fillStyle = active ? '#ffffff' : '#0f172a';
+          ctx.font = `700 13px ${FONT_UI}`;
+          ctx.fillText(m[0], tx + tw / 2, ty + 19);
+          ctx.fillStyle = active ? '#d1fae5' : '#64748b';
+          ctx.font = `500 10.5px ${FONT_UI}`;
+          ctx.fillText(m[1], tx + tw / 2, ty + 37);
+        });
+
+        // Customer Selector
+        ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+        ctx.fillStyle = '#475569'; ctx.font = `600 11px ${FONT_UI}`;
+        ctx.fillText('Select Customer (Search or + Add Temp/Perm)', sx + 28, by + 198);
+        roundRect(sx + 28, by + 216, sw - 56, 38, 9, '#f8fafc', '#1B7F4B', 1.2);
+        ctx.fillStyle = '#0f172a'; ctx.font = `700 12.5px ${FONT_UI}`; ctx.textBaseline = 'middle';
+        ctx.fillText('Nimal Fruits (Bal: Rs. 0.00)', sx + 40, by + 235);
+
+        // Quick Add pill
+        roundRect(sx + 28, by + 264, sw - 56, 30, 8, '#fef3c7', '#f59e0b', 1);
+        ctx.fillStyle = '#92400e'; ctx.font = `600 11px ${FONT_UI}`; ctx.textAlign = 'center';
+        ctx.fillText('+ Add New Customer (Temporary or Permanent)', sx + sw / 2, by + 279);
+
+        // Notes
+        roundRect(sx + 28, by + 304, sw - 56, 32, 8, '#f8fafc', '#cbd5e1', 1);
+        ctx.textAlign = 'left'; ctx.fillStyle = '#94a3b8'; ctx.font = `500 11.5px ${FONT_UI}`;
+        ctx.fillText('Notes (Optional)...', sx + 38, by + 320);
+
+        // Action buttons
+        const abw = (sw - 66) / 2;
+        roundRect(sx + 28, by + 350, abw, 40, 10, '#ffffff', '#1B7F4B', 1.5);
+        ctx.fillStyle = '#1B7F4B'; ctx.font = `700 12px ${FONT_UI}`; ctx.textAlign = 'center';
+        ctx.fillText('Complete Bill', sx + 28 + abw / 2, by + 370);
+        roundRect(sx + 38 + abw, by + 350, abw, 40, 10, '#1B7F4B');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText('Complete & Print', sx + 38 + abw + abw / 2, by + 370);
+
+        drawTapRipple(sx + 38 + abw + abw / 2, by + 370, (p - 0.82) / 0.16);
+      });
+    } else if (idx === 5) {
+      // Scene 6: Receipt Preview + Color Logo Share + Bill Released Notification
+      drawPhoneShell(px, py, pw, ph, 'Receipt #INV-10042', -1, (sx, by, sw, bh) => {
+        // White paper receipt
+        const rx = sx + 26, rw = sw - 52;
+        roundRect(rx, by + 14, rw, 316, 8, '#ffffff', '#cbd5e1', 1);
+
+        // Color Company Logo Header badge (for Share PNG/PDF)
+        roundRect(rx + rw / 2 - 42, by + 24, 84, 34, 8, '#1B7F4B');
+        ctx.fillStyle = '#fde047'; ctx.font = `800 11px ${FONT_UI}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('COLOR LOGO', rx + rw / 2, by + 41);
+
+        ctx.fillStyle = '#111827'; ctx.font = `700 13px ${FONT_UI}`;
+        ctx.fillText('ලංකා පළතුරු හෝල්සේල්', rx + rw / 2, by + 74);
+        ctx.font = `500 10px ${FONT_UI}`; ctx.fillStyle = '#475569';
+        ctx.fillText('Dambulla DEC • Tel: 075 075 0651', rx + rw / 2, by + 90);
+
+        ctx.strokeStyle = '#94a3b8'; ctx.setLineDash([4, 3]);
+        ctx.beginPath(); ctx.moveTo(rx + 12, by + 104); ctx.lineTo(rx + rw - 12, by + 104); ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.textAlign = 'left'; ctx.fillStyle = '#111827'; ctx.font = `600 11px ${FONT_UI}`;
+        ctx.fillText('Bill: #INV-10042', rx + 14, by + 118);
+        ctx.textAlign = 'right'; ctx.fillText('2026-12-17', rx + rw - 14, by + 118);
+        ctx.textAlign = 'center'; ctx.font = `700 12px ${FONT_UI}`;
+        ctx.fillText('Nimal Fruits', rx + rw / 2, by + 138);
+
+        ctx.textAlign = 'left'; ctx.font = `700 10.5px ${FONT_UI}`;
+        ctx.fillText('අඹ (UG-12/17-01)    25Kg × 240', rx + 14, by + 168);
+        ctx.textAlign = 'right';
+        ctx.fillText('6,000.00', rx + rw - 14, by + 168);
+
+        ctx.beginPath(); ctx.moveTo(rx + 12, by + 186); ctx.lineTo(rx + rw - 12, by + 186); ctx.stroke();
+        ctx.textAlign = 'left'; ctx.font = `800 14px ${FONT_UI}`;
+        ctx.fillText('Grand Total', rx + 14, by + 206);
+        ctx.textAlign = 'right'; ctx.fillStyle = '#1B7F4B';
+        ctx.fillText('Rs. 6,000.00', rx + rw - 14, by + 206);
+
+        ctx.textAlign = 'center'; ctx.fillStyle = '#64748b'; ctx.font = `500 10px ${FONT_UI}`;
+        ctx.fillText('ස්තූතියි! නැවත එන්න.', rx + rw / 2, by + 244);
+        ctx.fillText('Fruit Wholesale POS by Harshana', rx + rw / 2, by + 266);
+        ctx.fillText('Contact +94750750651', rx + rw / 2, by + 280);
+
+        // Share PNG / Share PDF / Print buttons
+        const bw = (sw - 38) / 2;
+        roundRect(sx + 14, by + 342, bw, 36, 9, '#ffffff', '#1B7F4B', 1.5);
+        ctx.fillStyle = '#1B7F4B'; ctx.font = `700 12px ${FONT_UI}`;
+        ctx.fillText('Share PNG (Logo)', sx + 14 + bw / 2, by + 360);
+        roundRect(sx + 24 + bw, by + 342, bw, 36, 9, '#ffffff', '#1B7F4B', 1.5);
+        ctx.fillText('Share PDF (Logo)', sx + 24 + bw + bw / 2, by + 360);
+        roundRect(sx + 14, by + 386, sw - 28, 40, 10, '#1B7F4B');
+        ctx.fillStyle = '#ffffff'; ctx.font = `700 13px ${FONT_UI}`;
+        ctx.fillText('Print Thermal Receipt (Wi-Fi / BT / USB)', sx + sw / 2, by + 406);
+
+        // Android Bill Released Notification banner sliding down
+        if (p > 0.25 && p < 0.88) {
+          const slide = easeOut(Math.min(1, (p - 0.25) / 0.14));
+          const ny = by - 58 + slide * 68;
+          roundRect(sx + 10, ny, sw - 20, 56, 14, '#0f291c', '#22c55e', 1.5);
+          ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+          ctx.fillStyle = '#4ade80'; ctx.font = `700 11.5px ${FONT_UI}`;
+          ctx.fillText('🔔 Bill Released: #INV-10042', sx + 22, ny + 10);
+          ctx.fillStyle = '#e2e8f0'; ctx.font = `500 11px ${FONT_UI}`;
+          ctx.fillText('Nimal Fruits • Rs. 6,000.00 (CASH)', sx + 22, ny + 30);
+        }
+        drawTapRipple(sx + 14 + bw / 2, by + 360, (p - 0.55) / 0.2);
+      });
+    } else if (idx === 6) {
+      // Scene 7: Customers, Settle Credit & Other Payments
+      drawPhoneShell(px, py, pw, ph, 'Customers & Payments', 3, (sx, by, sw, bh) => {
+        // Customer Card
+        roundRect(sx + 14, by + 14, sw - 28, 128, 14, '#ffffff', '#dce6df', 1);
+        ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+        ctx.fillStyle = '#0f172a'; ctx.font = `700 14px ${FONT_UI}`;
+        ctx.fillText('Nimal Fruits', sx + 26, by + 26);
+        ctx.fillStyle = '#d97706'; ctx.font = `700 13px ${FONT_UI}`;
+        ctx.fillText(p > 0.45 ? 'Balance: Rs. 0.00 (Settled ✓)' : 'Outstanding: Rs. 6,000.00', sx + 26, by + 48);
+
+        roundRect(sx + 26, by + 84, sw - 52, 38, 10, p > 0.45 ? '#16a34a' : '#f59e0b');
+        ctx.fillStyle = '#ffffff'; ctx.font = `700 12.5px ${FONT_UI}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(p > 0.45 ? '✓ Credit Settled — Recent Bills Updated' : 'Settle Credit / ණය පියවන්න', sx + sw / 2, by + 103);
+
+        // Other Payments History Card
+        roundRect(sx + 14, by + 158, sw - 28, 118, 14, '#ffffff', '#dce6df', 1);
+        ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+        ctx.fillStyle = '#0f172a'; ctx.font = `700 13px ${FONT_UI}`;
+        ctx.fillText('Other Payments (History Print)', sx + 26, by + 170);
+        ctx.fillStyle = '#64748b'; ctx.font = `500 11px ${FONT_UI}`;
+        ctx.fillText('Saves cleanly without popup. Tap History to print:', sx + 26, by + 190);
+        roundRect(sx + 26, by + 214, sw - 52, 46, 10, '#f8fafc', '#cbd5e1', 1);
+        ctx.fillStyle = '#0f172a'; ctx.font = `700 12px ${FONT_UI}`;
+        ctx.fillText('#LB-1008 • Unloading Labor', sx + 36, by + 223);
+        ctx.fillStyle = '#1B7F4B'; ctx.font = `700 11.5px ${FONT_UI}`;
+        ctx.fillText('Rs. 1,500.00   🖨 Tap to Print', sx + 36, by + 241);
+
+        // Return Item Card
+        roundRect(sx + 14, by + 290, sw - 28, 86, 14, '#fef2f2', '#fca5a5', 1);
+        ctx.fillStyle = '#991b1b'; ctx.font = `700 13px ${FONT_UI}`;
+        ctx.fillText('↩ Item Return (KG / Boxes)', sx + 26, by + 304);
+        ctx.fillStyle = '#7f1d1d'; ctx.font = `500 11px ${FONT_UI}`;
+        ctx.fillText('• Restocks batch automatically', sx + 26, by + 328);
+        ctx.fillText('• Removes bill from Recent Bills & nets Vendor', sx + 26, by + 346);
+
+        drawTapRipple(sx + sw / 2, by + 103, (p - 0.32) / 0.22);
+      });
+    } else {
+      // Scene 8: Reports, Cloud Sync & Security
+      drawPhoneShell(px, py, pw, ph, 'Reports & Security (Pro)', 4, (sx, by, sw, bh) => {
+        roundRect(sx + 14, by + 12, sw - 28, 224, 14, '#ffffff', '#dce6df', 1);
+        ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+        ctx.fillStyle = '#0f172a'; ctx.font = `700 13.5px ${FONT_UI}`;
+        ctx.fillText('Daily Sales Report — Tap Any Bill 🖨', sx + 26, by + 24);
+
+        const rows = [
+          ['Total Sales', 'Rs. 142,500', '#1B7F4B'],
+          ['Cash Sales', 'Rs. 98,200', '#16a34a'],
+          ['Bank Sales', 'Rs. 18,000', '#0284c7'],
+          ['Cash Credit', 'Rs. 14,300', '#d97706'],
+          ['Cheque Credit (Pro)', 'Rs. 12,000', '#7c3aed']
+        ];
+        rows.forEach((r, ri) => {
+          const ry = by + 52 + ri * 34;
+          const hl = ri === 4 && p > 0.35;
+          roundRect(sx + 24, ry, sw - 48, 28, 7, hl ? '#f3e8ff' : '#f8fafc');
+          ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+          ctx.fillStyle = '#1e293b'; ctx.font = `600 11.5px ${FONT_UI}`;
+          ctx.fillText(r[0], sx + 34, ry + 14);
+          ctx.textAlign = 'right'; ctx.fillStyle = r[2]; ctx.font = `700 12px ${FONT_UI}`;
+          ctx.fillText(r[1] + '  🖨', sx + sw - 34, ry + 14);
+        });
+
+        // Cloud & Security badges
+        roundRect(sx + 14, by + 248, sw - 28, 128, 14, '#0f291c', '#22c55e', 1.5);
+        ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+        ctx.fillStyle = '#4ade80'; ctx.font = `700 13px ${FONT_UI}`;
+        ctx.fillText('🔐 Cloud Sync & Security v1.2.2', sx + 26, by + 262);
+        const secs = [
+          '✓ Firebase Auto-Sync & Cross-Device Sync',
+          '✓ Google Drive Folder Backup',
+          '✓ Offline Backup: Phone / UID Verified',
+          '✓ ECDSA P-256 Licensing + 3-Day Alerts'
+        ];
+        ctx.fillStyle = '#e2e8f0'; ctx.font = `500 11px ${FONT_UI}`;
+        secs.forEach((line, si) => ctx.fillText(line, sx + 26, by + 288 + si * 20));
+
+        drawTapRipple(sx + sw - 60, by + 202, (p - 0.35) / 0.25);
+      });
+    }
+  }
+
+  function drawFrame(ms) {
+    const { scene, idx, p } = getSceneAt(ms);
+
+    // Background gradient
+    const bg = ctx.createLinearGradient(0, 0, W, H);
+    bg.addColorStop(0, '#0d2217');
+    bg.addColorStop(0.55, '#0b1812');
+    bg.addColorStop(1, '#07100c');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+
+    // Subtle decorative glow orbs
+    const g1 = ctx.createRadialGradient(260, 180, 10, 260, 180, 320);
+    g1.addColorStop(0, 'rgba(34, 197, 94, 0.14)');
+    g1.addColorStop(1, 'rgba(34, 197, 94, 0)');
+    ctx.fillStyle = g1;
+    ctx.fillRect(0, 0, W, H);
+
+    const g2 = ctx.createRadialGradient(980, 340, 20, 980, 340, 360);
+    g2.addColorStop(0, 'rgba(245, 158, 11, 0.10)');
+    g2.addColorStop(1, 'rgba(245, 158, 11, 0)');
+    ctx.fillStyle = g2;
+    ctx.fillRect(0, 0, W, H);
+
+    // Top brand header
+    roundRect(52, 34, 42, 42, 12, '#1B7F4B');
+    ctx.fillStyle = '#ffffff'; ctx.font = `800 16px ${FONT_UI}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('POS', 73, 55);
+    ctx.textAlign = 'left'; ctx.fillStyle = '#eef6f1'; ctx.font = `700 18px ${FONT_UI}`;
+    ctx.fillText('Fruit Wholesale POS  •  Android v1.2.2', 106, 47);
+    ctx.fillStyle = '#86efac'; ctx.font = `600 12px ${FONT_UI}`;
+    ctx.fillText('by Harshana  •  +94 75 075 0651', 106, 67);
+
+    // Scene entrance animation
+    const enter = easeOut(Math.min(1, p / 0.12));
+    const slideX = (1 - enter) * -24;
+
+    ctx.save();
+    ctx.globalAlpha = enter;
+
+    // Step pill
+    roundRect(52 + slideX, 112, 270, 32, 999, 'rgba(27, 127, 75, 0.25)', '#22c55e', 1.2);
+    ctx.fillStyle = '#86efac'; ctx.font = `700 12.5px ${FONT_UI}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.fillText(scene.tagEn, 68 + slideX, 128);
+
+    // Titles (EN + SI)
+    ctx.fillStyle = '#ffffff'; ctx.font = `800 42px ${FONT_UI}`; ctx.textBaseline = 'top';
+    ctx.fillText(scene.titleEn, 52 + slideX, 158);
+    if (langMode !== 'en') {
+      ctx.fillStyle = '#fbbf24'; ctx.font = `700 24px ${FONT_UI}`;
+      ctx.fillText(scene.titleSi, 52 + slideX, 212);
+    }
+
+    // Animated feature bullets
+    const startBulletY = langMode === 'en' ? 230 : 264;
+    for (let bi = 0; bi < 3; bi++) {
+      const bEnter = easeOut(Math.max(0, Math.min(1, (p - 0.08 - bi * 0.12) / 0.14)));
+      if (bEnter <= 0.01) continue;
+      const by = startBulletY + bi * (langMode === 'both' ? 88 : 66);
+      ctx.save();
+      ctx.globalAlpha = bEnter;
+      roundRect(52, by, 670, langMode === 'both' ? 76 : 54, 14, 'rgba(255,255,255,0.05)', 'rgba(134, 239, 172, 0.22)', 1);
+      roundRect(66, by + 16, 26, 26, 8, '#1B7F4B');
+      ctx.fillStyle = '#ffffff'; ctx.font = `800 14px ${FONT_UI}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('✓', 79, by + 29);
+
+      if (langMode === 'si') {
+        drawWrapped(scene.bulletsSi[bi], 106, by + 16, 600, 22, `600 16px ${FONT_UI}`, '#f1f5f9');
+      } else {
+        drawWrapped(scene.bulletsEn[bi], 106, by + 13, 600, 22, `700 16px ${FONT_UI}`, '#ffffff');
+        if (langMode === 'both') {
+          drawWrapped(scene.bulletsSi[bi], 106, by + 40, 600, 20, `500 14px ${FONT_UI}`, '#bbf7d0');
+        }
+      }
+      ctx.restore();
+    }
+    ctx.restore();
+
+    // Right-side Android Phone Mockup
+    const phoneW = 368, phoneH = 564;
+    const phoneX = 836, phoneY = 42;
+    renderPhoneScene(idx, p, phoneX, phoneY, phoneW, phoneH);
+
+    // Bottom Subtitle / Caption Bar
+    roundRect(42, 622, W - 84, 72, 14, 'rgba(6, 12, 9, 0.88)', 'rgba(52, 211, 153, 0.35)', 1.2);
+    if (langMode === 'si') {
+      drawWrapped(scene.capSi, W / 2, 644, W - 140, 24, `600 17px ${FONT_UI}`, '#fde68a', 'center');
+    } else if (langMode === 'en') {
+      drawWrapped(scene.capEn, W / 2, 644, W - 140, 24, `600 17px ${FONT_UI}`, '#f8fafc', 'center');
+    } else {
+      drawWrapped(scene.capEn, W / 2, 632, W - 140, 22, `600 15px ${FONT_UI}`, '#ffffff', 'center');
+      drawWrapped(scene.capSi, W / 2, 661, W - 140, 22, `600 14.5px ${FONT_UI}`, '#fde68a', 'center');
+    }
+
+    // Overall Progress Bar at bottom edge
+    ctx.fillStyle = 'rgba(255,255,255,0.12)';
+    ctx.fillRect(0, H - 6, W, 6);
+    ctx.fillStyle = '#22c55e';
+    ctx.fillRect(0, H - 6, (ms / TOTAL_DUR) * W, 6);
+
+    // Update UI pills & clock
+    sceneButtons.forEach((b, bi) => b.classList.toggle('active', bi === idx));
+    timeLbl.textContent = `${fmtTime(ms)} / ${fmtTime(TOTAL_DUR)}`;
+  }
+
+  function tick(ts) {
+    if (lastTs == null) lastTs = ts;
+    const dt = Math.min(100, ts - lastTs);
+    lastTs = ts;
+
+    if (playing) {
+      elapsedMs += dt * speed;
+      if (elapsedMs >= TOTAL_DUR) {
+        if (isRecording) {
+          elapsedMs = TOTAL_DUR;
+          drawFrame(elapsedMs);
+          stopExportRecording();
+        } else {
+          elapsedMs = 0;
+        }
+      }
+      scrubber.value = Math.floor(elapsedMs);
+    }
+
+    drawFrame(elapsedMs);
+
+    if (isRecording) {
+      const pct = Math.min(100, Math.round((elapsedMs / TOTAL_DUR) * 100));
+      recText.textContent = `Recording HD Video... ${pct}%`;
+    }
+    requestAnimationFrame(tick);
+  }
+
+  playBtn.onclick = () => {
+    playing = !playing;
+    playBtn.textContent = playing ? '⏸ Pause' : '▶ Play';
+  };
+  restartBtn.onclick = () => {
+    elapsedMs = 0;
+    playing = true;
+    playBtn.textContent = '⏸ Pause';
+  };
+  speedSelect.onchange = () => { speed = parseFloat(speedSelect.value); };
+  langSelect.onchange = () => { langMode = langSelect.value; drawFrame(elapsedMs); };
+  scrubber.oninput = () => {
+    elapsedMs = parseFloat(scrubber.value);
+    drawFrame(elapsedMs);
+  };
+
+  function stopExportRecording() {
+    if (!isRecording) return;
+    isRecording = false;
+    playing = false;
+    playBtn.textContent = '▶ Play';
+    recBadge.classList.remove('active');
+    exportBtn.disabled = false;
+    exportBtn.textContent = '⬇ Export HD Video (.webm)';
+    if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+      mediaRecorder.stop();
+    }
+  }
+
+  exportBtn.onclick = () => {
+    if (typeof MediaRecorder === 'undefined' || !canvas.captureStream) {
+      alert('Your browser does not support Canvas MediaRecorder. Please open this file in Google Chrome or Microsoft Edge.');
+      return;
+    }
+    const mimeTypes = [
+      'video/webm;codecs=vp9',
+      'video/webm;codecs=vp8',
+      'video/webm'
+    ];
+    const chosenMime = mimeTypes.find(m => MediaRecorder.isTypeSupported(m)) || '';
+    recordedChunks = [];
+    const stream = canvas.captureStream(30);
+    mediaRecorder = chosenMime
+      ? new MediaRecorder(stream, { mimeType: chosenMime, videoBitsPerSecond: 4500000 })
+      : new MediaRecorder(stream);
+
+    mediaRecorder.ondataavailable = e => {
+      if (e.data && e.data.size > 0) recordedChunks.push(e.data);
+    };
+    mediaRecorder.onstop = () => {
+      const blob = new Blob(recordedChunks, { type: chosenMime || 'video/webm' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `Fruit_Wholesale_POS_v1.2.2_Android_Tutorial_${langMode}.webm`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      statusMsg.textContent = '✓ HD Video exported (.webm)! Ready to share or convert to MP4.';
+    };
+
+    // Reset to start and record full walkthrough cleanly at 1.0x
+    speed = 1.0;
+    speedSelect.value = '1';
+    elapsedMs = 0;
+    playing = true;
+    playBtn.textContent = '⏸ Pause';
+    isRecording = true;
+    exportBtn.disabled = true;
+    exportBtn.textContent = '⏺ Recording Full Video...';
+    recBadge.classList.add('active');
+    statusMsg.textContent = 'Recording 1280×720 HD video (1:12)... keep this tab open until 100%.';
+    mediaRecorder.start(250);
+  };
+
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

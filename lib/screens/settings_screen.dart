@@ -3348,7 +3348,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const SizedBox(height: 16),
           Center(
             child: Text(
-              '${s.appTitle} • v1.2.2',
+              '${s.appTitle} • v1.2.3',
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ),

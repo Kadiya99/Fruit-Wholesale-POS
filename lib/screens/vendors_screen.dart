@@ -737,6 +737,8 @@ class _VendorsScreenState extends State<VendorsScreen>
 
     final unsettledItems =
         await state.getUnsettledSaleItemsForVendor(summary.vendor.id!);
+    final unsettledDamaged =
+        await state.getUnsettledDamagedBatchesForVendor(summary.vendor.id!);
     if (!mounted) return;
 
     // Map each unsettled item's batchId -> stock received date (yyyy-MM-dd) for Split By Date
@@ -842,6 +844,41 @@ class _VendorsScreenState extends State<VendorsScreen>
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (unsettledDamaged.isNotEmpty) ...[
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: Colors.orange.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: Colors.orange.shade700.withValues(alpha: 0.45),
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            s.t(
+                              'නාස්ති තොග (Damage Stock) — බිලට ඇතුළත් වේ:',
+                              'Damage Stock (Included on Settlement Bill):',
+                            ),
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 12.5,
+                              color: Colors.orange.shade900,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          for (final d in unsettledDamaged)
+                            Text(
+                              '• ${FruitCatalogItem.resolveForLanguage(d.fruitName, state.settings.language)} [${d.batchCode}]: ${d.isBoxes ? '${d.damagedCrates} ${s.unitBoxes}' : '${d.damagedWeightKg.toStringAsFixed(1)} Kg'}${d.damageNotes.trim().isNotEmpty ? ' (${d.damageNotes.trim()})' : ''}',
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
                   // Split Bill Scope: All | By Date | Custom Stock
                   if (unsettledItems.length > 1) ...[
                     SegmentedButton<String>(
@@ -1171,6 +1208,128 @@ class _VendorsScreenState extends State<VendorsScreen>
     }
   }
 
+  Future<void> _showClearStockDialog(FruitBatch b) async {
+    final state = context.read<AppState>();
+    final s = state.strings;
+    final remLabel = b.isBoxes
+        ? '${b.remainingCrates} ${s.unitBoxes}'
+        : '${b.remainingWeightKg.toStringAsFixed(1)} Kg';
+    final damageReasonCtrl = TextEditingController();
+
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Row(
+          children: [
+            Icon(Icons.cleaning_services_outlined, color: Colors.orange.shade800),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(s.t('තොගය ඉවත් / නාස්ති කරන්න', 'Clear Stock')),
+            ),
+          ],
+        ),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                '${FruitCatalogItem.resolveForLanguage(b.fruitName, state.settings.language)} (${b.batchCode})',
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '${s.t("ඉතිරි ප්‍රමාණය", "Remaining Stock")}: $remLabel',
+                style: TextStyle(
+                  color: Colors.orange.shade900,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: damageReasonCtrl,
+                decoration: InputDecoration(
+                  labelText: s.t(
+                    'නාස්ති වීමේ හේතුව (විකල්ප)',
+                    'Damage Reason / Notes (Optional)',
+                  ),
+                  hintText: s.t('උදා: නරක් වී ඇත / තැලී ඇත', 'e.g. Spoiled / Overripe'),
+                  border: const OutlineInputBorder(),
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 12),
+              if (!b.isPurchased)
+                Text(
+                  s.t(
+                    '• "නාස්ති තොග ලෙස එක් කරන්න" තේරූ විට ඉතිරි තොගය වෙන්ඩර් ගිණුම් පියවීමේ බිලෙහි (Vendor Settlement Bill) සඳහන් වේ.\n• "ඉවත් කරන්න" තේරූ විට නාස්ති ලෙස සටහන් නොවී තොගය ඉවත් වේ.',
+                    '• "Add as Damage" records remaining stock as Damage Stock and prints it on the Vendor Settlement Bill.\n• "Remove" clears the stock without adding damage.',
+                  ),
+                  style: Theme.of(context).textTheme.bodySmall,
+                )
+              else
+                Text(
+                  s.t(
+                    'මිලදී ගත් තොගය නාස්ති ලෙස සටහන් කර හෝ සම්පූර්ණයෙන් ඉවත් කළ හැක.',
+                    'Record remaining purchased stock as Damage or Remove it from active stocks.',
+                  ),
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(s.cancel),
+          ),
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(foregroundColor: Colors.red.shade700),
+            onPressed: () => Navigator.pop(ctx, 'remove'),
+            icon: const Icon(Icons.delete_outline, size: 18),
+            label: Text(s.t('ඉවත් කරන්න', 'Remove')),
+          ),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(backgroundColor: Colors.orange.shade800),
+            onPressed: () => Navigator.pop(ctx, 'damage'),
+            icon: const Icon(Icons.report_problem_outlined, size: 18),
+            label: Text(s.t('නාස්ති ලෙස එක් කරන්න', 'Add as Damage')),
+          ),
+        ],
+      ),
+    );
+
+    if (choice == null || !mounted) return;
+    if (choice == 'damage') {
+      await state.markBatchAsDamage(
+        batchId: b.id!,
+        damageNotes: damageReasonCtrl.text.trim(),
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            s.t(
+              'නාස්ති තොග ලෙස සටහන් කරන ලදී ($remLabel). වෙන්ඩර් බිලෙහි පෙන්වනු ඇත.',
+              'Recorded $remLabel as Damage Stock (will appear on Vendor Settlement Bill).',
+            ),
+          ),
+          backgroundColor: Colors.orange.shade800,
+        ),
+      );
+    } else if (choice == 'remove') {
+      await state.clearOrRemoveBatch(b.id!);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            s.t('තොගය ඉවත් කරන ලදී.', 'Stock cleared / removed.'),
+          ),
+        ),
+      );
+    }
+  }
+
   String _formatVendorRemainingStock(
       VendorUnsettledSummary sum, dynamic s) {
     final parts = <String>[];
@@ -1218,6 +1377,8 @@ class _VendorsScreenState extends State<VendorsScreen>
         title: Text(s.vendorsTitle),
         bottom: TabBar(
           controller: _tabCtrl,
+          isScrollable: true,
+          tabAlignment: TabAlignment.center,
           tabs: [
             Tab(text: s.navVendors),
             Tab(text: s.vendorBatches),
@@ -1229,12 +1390,7 @@ class _VendorsScreenState extends State<VendorsScreen>
                     const Icon(Icons.lock_outline, size: 15),
                     const SizedBox(width: 4),
                   ],
-                  Flexible(
-                    child: Text(
-                      s.settlementHistory,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
+                  Text(s.settlementHistory),
                 ],
               ),
             ),
@@ -1467,7 +1623,7 @@ class _VendorsScreenState extends State<VendorsScreen>
                 child: filteredBatches.isEmpty
                     ? Center(child: Text(s.noData))
                     : ListView.builder(
-                        padding: const EdgeInsets.all(12),
+                        padding: const EdgeInsets.fromLTRB(12, 8, 12, 88),
                         itemCount: filteredBatches.length,
                         itemBuilder: (ctx, i) {
                           final b = filteredBatches[i];
@@ -1478,84 +1634,117 @@ class _VendorsScreenState extends State<VendorsScreen>
                           final stockLabel = b.isBoxes
                               ? '${b.remainingCrates} / ${b.initialCrates} ${s.unitBoxes}'
                               : '${b.remainingWeightKg.toStringAsFixed(1)} / ${b.initialWeightKg.toStringAsFixed(1)} Kg';
+                          final fruitDisplay =
+                              FruitCatalogItem.resolveForLanguage(
+                            b.fruitName,
+                            state.settings.language,
+                          );
 
                           return Card(
                             margin: const EdgeInsets.only(bottom: 10),
-                            child: ListTile(
-                              title: Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      '${b.fruitName} — ${b.batchCode}',
-                                      style: const TextStyle(
-                                          fontWeight: FontWeight.bold),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 7,
-                                      vertical: 2,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: (b.isPurchased
-                                              ? Colors.indigo
-                                              : Colors.green)
-                                          .withValues(alpha: 0.14),
-                                      borderRadius: BorderRadius.circular(10),
-                                    ),
-                                    child: Text(
-                                      b.isPurchased
-                                          ? s.purchasedStock
-                                          : s.vendorStock,
-                                      style: TextStyle(
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.bold,
-                                        color: b.isPurchased
-                                            ? Colors.indigo.shade700
-                                            : Colors.green.shade800,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              subtitle: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
+                            child: Padding(
+                              padding: const EdgeInsets.all(14),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
                                   Text(
-                                    '${b.sourceDisplayName} • ${_dateFmt.format(b.receivedAt)}',
+                                    '$fruitDisplay — ${b.batchCode}',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleMedium
+                                        ?.copyWith(fontWeight: FontWeight.bold),
                                   ),
-                                  if (b.isPurchased && b.purchaseTotalCost > 0)
+                                  const SizedBox(height: 6),
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 6,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    children: [
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 3,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: (b.isPurchased
+                                                  ? Colors.indigo
+                                                  : Colors.green)
+                                              .withValues(alpha: 0.14),
+                                          borderRadius:
+                                              BorderRadius.circular(10),
+                                        ),
+                                        child: Text(
+                                          b.isPurchased
+                                              ? s.purchasedStock
+                                              : s.vendorStock,
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.bold,
+                                            color: b.isPurchased
+                                                ? Colors.indigo.shade700
+                                                : Colors.green.shade800,
+                                          ),
+                                        ),
+                                      ),
+                                      Text(
+                                        '${b.sourceDisplayName} • ${_dateFmt.format(b.receivedAt)}',
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .bodySmall,
+                                      ),
+                                    ],
+                                  ),
+                                  if (b.isPurchased &&
+                                      b.purchaseTotalCost > 0) ...[
+                                    const SizedBox(height: 6),
                                     Text(
                                       '${s.purchaseTotalCost}: ${s.currency} ${_money.format(b.purchaseTotalCost)}',
                                       style: TextStyle(
-                                        fontSize: 12,
+                                        fontSize: 12.5,
                                         fontWeight: FontWeight.w600,
                                         color: Colors.indigo.shade700,
                                       ),
                                     ),
-                                  const SizedBox(height: 6),
+                                  ],
+                                  const SizedBox(height: 8),
                                   LinearProgressIndicator(value: ratio),
-                                  const SizedBox(height: 4),
+                                  const SizedBox(height: 6),
                                   Text(
                                     '${s.t("ඉතිරි", "Remaining")}: $stockLabel',
-                                  ),
-                                ],
-                              ),
-                              trailing: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  IconButton(
-                                    tooltip: s.editStock,
-                                    icon: const Icon(Icons.edit_outlined),
-                                    onPressed: () => _showStockInDialog(
-                                      existingBatch: b,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w600,
                                     ),
                                   ),
-                                  IconButton(
-                                    tooltip: s.t('තොගය වසන්න', 'Close Lot'),
-                                    icon: const Icon(Icons.check_box_outlined),
-                                    onPressed: () => state.closeBatch(b.id!),
+                                  const SizedBox(height: 10),
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 8,
+                                    alignment: WrapAlignment.end,
+                                    children: [
+                                      OutlinedButton.icon(
+                                        onPressed: () => _showStockInDialog(
+                                          existingBatch: b,
+                                        ),
+                                        icon: const Icon(Icons.edit_outlined,
+                                            size: 18),
+                                        label: Text(s.editStock),
+                                      ),
+                                      OutlinedButton.icon(
+                                        style: OutlinedButton.styleFrom(
+                                          foregroundColor:
+                                              Colors.orange.shade900,
+                                        ),
+                                        onPressed: () =>
+                                            _showClearStockDialog(b),
+                                        icon: const Icon(
+                                            Icons.cleaning_services_outlined,
+                                            size: 18),
+                                        label: Text(
+                                          s.t('තොගය ඉවත් කරන්න', 'Clear Stock'),
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ],
                               ),
