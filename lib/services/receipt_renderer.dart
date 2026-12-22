@@ -577,6 +577,10 @@ class ReceiptRenderer {
     lines.add(_Divider());
     lines.add(_KeyValueLine(strings.rcBillNo, payment.voucherNo));
     lines.add(_KeyValueLine(
+      strings.paymentMode,
+      payment.isBank ? strings.bank : strings.cash,
+    ));
+    lines.add(_KeyValueLine(
       '${strings.date}: ${_dateFmt.format(payment.paidAt)}',
       '${strings.time}: ${_timeFmt.format(payment.paidAt)}',
     ));
@@ -778,6 +782,10 @@ class ReceiptRenderer {
     ));
     lines.add(_Divider());
     lines.add(_KeyValueLine(strings.rcBillNo, settlement.settlementNo));
+    lines.add(_KeyValueLine(
+      strings.paymentMode,
+      settlement.paymentMethod == 'bank' ? strings.bank : strings.cash,
+    ));
     lines.add(_KeyValueLine(
       '${strings.date}: ${_dateFmt.format(settlement.settledAt)}',
       '${strings.time}: ${_timeFmt.format(settlement.settledAt)}',

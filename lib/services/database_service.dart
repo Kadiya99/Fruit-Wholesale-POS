@@ -5,6 +5,7 @@ import '../models/customer.dart';
 import '../models/fruit_batch.dart';
 import '../models/fruit_catalog_item.dart';
 import '../models/labor_payment.dart';
+import '../models/non_stock_bill_record.dart';
 import '../models/sale.dart';
 import '../models/sale_return.dart';
 import '../models/vendor.dart';
@@ -71,7 +72,7 @@ class DatabaseService {
   DatabaseService._();
   static final DatabaseService instance = DatabaseService._();
 
-  static const int _dbVersion = 8;
+  static const int _dbVersion = 9;
   static const String _dbName = 'fruit_wholesale_pos.db';
 
   Database? _db;
@@ -113,6 +114,7 @@ class DatabaseService {
         batch_code TEXT NOT NULL UNIQUE,
         vendor_id INTEGER NOT NULL,
         fruit_name TEXT NOT NULL,
+        quality TEXT NOT NULL DEFAULT '',
         stock_unit TEXT NOT NULL DEFAULT 'kg',
         stock_source TEXT NOT NULL DEFAULT 'vendor',
         purchase_unit_cost REAL NOT NULL DEFAULT 0,
@@ -181,6 +183,7 @@ class DatabaseService {
         labor_charge REAL NOT NULL DEFAULT 0,
         transport_charge REAL NOT NULL DEFAULT 0,
         net_payable REAL NOT NULL,
+        payment_method TEXT NOT NULL DEFAULT 'cash',
         notes TEXT NOT NULL DEFAULT '',
         settled_at TEXT NOT NULL,
         FOREIGN KEY (vendor_id) REFERENCES vendors(id) ON DELETE RESTRICT,
@@ -228,6 +231,7 @@ class DatabaseService {
     await _createV2Tables(db);
     await _createV5Tables(db);
     await _createV7Tables(db);
+    await _createV9Tables(db);
 
     await db.execute(
         'CREATE INDEX idx_batches_vendor ON fruit_batches(vendor_id)');
@@ -401,6 +405,68 @@ class DatabaseService {
         'INTEGER',
       );
     }
+    if (oldVersion < 9) {
+      await _addColumnIfMissing(
+        db,
+        'fruit_batches',
+        'quality',
+        "TEXT NOT NULL DEFAULT ''",
+      );
+      await _addColumnIfMissing(
+        db,
+        'labor_payments',
+        'payment_method',
+        "TEXT NOT NULL DEFAULT 'cash'",
+      );
+      await _addColumnIfMissing(
+        db,
+        'labor_payments',
+        'category',
+        "TEXT NOT NULL DEFAULT 'other'",
+      );
+      await _addColumnIfMissing(
+        db,
+        'labor_payments',
+        'vendor_id',
+        'INTEGER',
+      );
+      await _addColumnIfMissing(
+        db,
+        'labor_payments',
+        'vendor_name',
+        "TEXT NOT NULL DEFAULT ''",
+      );
+      await _addColumnIfMissing(
+        db,
+        'labor_payments',
+        'settlement_id',
+        'INTEGER',
+      );
+      await _addColumnIfMissing(
+        db,
+        'vendor_settlements',
+        'payment_method',
+        "TEXT NOT NULL DEFAULT 'cash'",
+      );
+      await _createV9Tables(db);
+    }
+  }
+
+  Future<void> _createV9Tables(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS non_stock_bills (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        customer_name TEXT NOT NULL DEFAULT '',
+        notes TEXT NOT NULL DEFAULT '',
+        items_json TEXT NOT NULL DEFAULT '[]',
+        total_amount REAL NOT NULL DEFAULT 0,
+        total_boxes INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_non_stock_bills_created_at ON non_stock_bills(created_at)',
+    );
   }
 
   Future<void> _createV7Tables(Database db) async {
@@ -427,6 +493,11 @@ class DatabaseService {
         voucher_no TEXT NOT NULL UNIQUE,
         worker_name TEXT NOT NULL,
         amount REAL NOT NULL,
+        payment_method TEXT NOT NULL DEFAULT 'cash',
+        category TEXT NOT NULL DEFAULT 'other',
+        vendor_id INTEGER,
+        vendor_name TEXT NOT NULL DEFAULT '',
+        settlement_id INTEGER,
         notes TEXT NOT NULL DEFAULT '',
         paid_at TEXT NOT NULL
       )
@@ -1334,14 +1405,25 @@ class DatabaseService {
   Future<LaborPayment> insertLaborPayment({
     required String workerName,
     required double amount,
+    String paymentMethod = 'cash',
+    String category = 'other',
+    int? vendorId,
+    String vendorName = '',
+    int? settlementId,
     String notes = '',
   }) async {
     final db = await database;
     final voucherNo = await generateNextLaborVoucherNo();
+    final method = paymentMethod == 'bank' ? 'bank' : 'cash';
     final payment = LaborPayment(
       voucherNo: voucherNo,
       workerName: workerName.trim(),
       amount: amount,
+      paymentMethod: method,
+      category: category,
+      vendorId: vendorId,
+      vendorName: vendorName.trim(),
+      settlementId: settlementId,
       notes: notes.trim(),
       paidAt: DateTime.now(),
     );
@@ -1351,9 +1433,68 @@ class DatabaseService {
       voucherNo: payment.voucherNo,
       workerName: payment.workerName,
       amount: payment.amount,
+      paymentMethod: payment.paymentMethod,
+      category: payment.category,
+      vendorId: payment.vendorId,
+      vendorName: payment.vendorName,
+      settlementId: payment.settlementId,
       notes: payment.notes,
       paidAt: payment.paidAt,
     );
+  }
+
+  Future<List<LaborPayment>> getUnsettledVendorLaborCharges(int vendorId) async {
+    final db = await database;
+    final rows = await db.query(
+      'labor_payments',
+      where:
+          "vendor_id = ? AND category = 'vendor_labor' AND settlement_id IS NULL",
+      whereArgs: [vendorId],
+      orderBy: 'paid_at ASC, id ASC',
+    );
+    return rows.map(LaborPayment.fromMap).toList();
+  }
+
+  // -------------------- NON-STOCK BILLS HISTORY --------------------
+
+  Future<NonStockBillRecord> insertNonStockBill(NonStockBillRecord record) async {
+    final db = await database;
+    final id = await db.insert('non_stock_bills', record.toMap());
+    return NonStockBillRecord(
+      id: id,
+      customerName: record.customerName,
+      notes: record.notes,
+      items: record.items,
+      totalAmount: record.totalAmount,
+      totalBoxes: record.totalBoxes,
+      createdAt: record.createdAt,
+    );
+  }
+
+  Future<List<NonStockBillRecord>> getNonStockBills({DateTime? date}) async {
+    final db = await database;
+    if (date != null) {
+      final start = DateTime(date.year, date.month, date.day);
+      final end = start.add(const Duration(days: 1));
+      final rows = await db.query(
+        'non_stock_bills',
+        where: 'created_at >= ? AND created_at < ?',
+        whereArgs: [start.toIso8601String(), end.toIso8601String()],
+        orderBy: 'created_at DESC, id DESC',
+      );
+      return rows.map(NonStockBillRecord.fromMap).toList();
+    }
+    final rows = await db.query(
+      'non_stock_bills',
+      orderBy: 'created_at DESC, id DESC',
+      limit: 200,
+    );
+    return rows.map(NonStockBillRecord.fromMap).toList();
+  }
+
+  Future<void> deleteNonStockBill(int id) async {
+    final db = await database;
+    await db.delete('non_stock_bills', where: 'id = ?', whereArgs: [id]);
   }
 
   Future<List<LaborPayment>> getLaborPayments({int limit = 50}) async {
@@ -1650,12 +1791,14 @@ class DatabaseService {
     FruitBatch? batch,
     required double laborCharge,
     required double transportCharge,
+    String paymentMethod = 'cash',
     String notes = '',
     List<SaleItem>? editedItems,
     Set<int>? onlyItemIds,
   }) async {
     final db = await database;
     final settlementNo = await generateNextSettlementNo();
+    final method = paymentMethod == 'bank' ? 'bank' : 'cash';
 
     return db.transaction((txn) async {
       final batchClause = batch != null ? 'AND batch_id = ?' : '';
@@ -1765,12 +1908,39 @@ class DatabaseService {
         laborCharge: laborCharge,
         transportCharge: transportCharge,
         netPayable: netPayable,
+        paymentMethod: method,
         notes: notes,
         settledAt: DateTime.now(),
       );
 
       final settlementId =
           await txn.insert('vendor_settlements', settlement.toMap());
+
+      // Mark any unsettled Vendors Labor Charges for this vendor as settled
+      await txn.rawUpdate(
+        "UPDATE labor_payments SET settlement_id = ? WHERE vendor_id = ? AND category = 'vendor_labor' AND settlement_id IS NULL",
+        [settlementId, vendor.id],
+      );
+
+      // If settled in CASH, automatically deduct from Cash in Hand & record in Other Payments
+      if (method == 'cash' && netPayable > 0.001) {
+        final maxLpRows =
+            await txn.rawQuery('SELECT MAX(id) AS max_id FROM labor_payments');
+        final maxLpId = (maxLpRows.first['max_id'] as num?)?.toInt() ?? 0;
+        final lpVoucherNo = '#LB-${1001 + maxLpId}';
+        await txn.insert('labor_payments', {
+          'voucher_no': lpVoucherNo,
+          'worker_name': 'Vendor Settlement: ${vendor.name} ($settlementNo)',
+          'amount': double.parse(netPayable.toStringAsFixed(2)),
+          'payment_method': 'cash',
+          'category': 'vendor_settlement',
+          'vendor_id': vendor.id,
+          'vendor_name': vendor.name,
+          'settlement_id': settlementId,
+          'notes': notes.trim(),
+          'paid_at': DateTime.now().toIso8601String(),
+        });
+      }
 
       final placeholders = List.filled(itemIds.length, '?').join(',');
       await txn.rawUpdate(
@@ -1825,6 +1995,7 @@ class DatabaseService {
         laborCharge: settlement.laborCharge,
         transportCharge: settlement.transportCharge,
         netPayable: settlement.netPayable,
+        paymentMethod: settlement.paymentMethod,
         notes: settlement.notes,
         settledAt: settlement.settledAt,
         items: settledItems,
@@ -1955,6 +2126,7 @@ class DatabaseService {
       SELECT COALESCE(SUM(amount), 0) AS labor_paid
       FROM labor_payments
       WHERE paid_at >= ? AND paid_at < ?
+        AND COALESCE(payment_method, 'cash') = 'cash'
     ''', [startIso, endIso]);
 
     final r = salesRows.first;
@@ -2064,6 +2236,7 @@ class DatabaseService {
       'credit_payments',
       'old_credit_entries',
       'labor_payments',
+      'non_stock_bills',
     ];
     final data = <String, dynamic>{
       'schema_version': _dbVersion,
@@ -2089,6 +2262,7 @@ class DatabaseService {
       'credit_payments',
       'old_credit_entries',
       'labor_payments',
+      'non_stock_bills',
     ];
     final deleteOrder = insertOrder.reversed.toList();
 
@@ -2156,6 +2330,7 @@ class DatabaseService {
       await txn.delete('credit_payments');
       await txn.delete('old_credit_entries');
       await txn.delete('labor_payments');
+      await txn.delete('non_stock_bills');
       await txn.delete('fruit_batches');
       await txn.rawUpdate('UPDATE customers SET outstanding_balance = 0.0');
     });

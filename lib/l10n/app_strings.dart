@@ -90,6 +90,8 @@ class AppStrings {
   String get payCredit => t('ණයට (Credit)', 'Credit');
   String get payPartial => t('කොටසක් ගෙවීම (Partial)', 'Partial Payment');
   String get payBank => t('බැංකු ගෙවීම (Bank)', 'Bank Transfer');
+  String get cash => t('මුදල් (Cash)', 'Cash');
+  String get bank => t('බැංකු (Bank)', 'Bank');
   String get selectCustomer => t('ගැනුම්කරු තෝරන්න', 'Select Customer');
   String get walkInCustomer => t('සාමාන්‍ය ගැනුම්කරු', 'Walk-in Customer');
   String get paidAmount => t('ගෙවූ මුදල', 'Paid Amount');

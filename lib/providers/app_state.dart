@@ -8,6 +8,7 @@ import '../models/customer.dart';
 import '../models/fruit_batch.dart';
 import '../models/fruit_catalog_item.dart';
 import '../models/labor_payment.dart';
+import '../models/non_stock_bill_record.dart';
 import '../models/sale.dart';
 import '../models/sale_return.dart';
 import '../models/shop_settings.dart';
@@ -125,7 +126,7 @@ class AppState extends ChangeNotifier {
     final fbReady = await FirebaseSyncService.ensureInitialized();
     AppLogService.instance.info(
       'System',
-      'App started (v1.2.3)',
+      'App started (v1.2.4)',
       details:
           'DeviceID: $_deviceId | Plan: ${isFullAccess ? 'Full Access' : 'Free Tier'} | Firebase: ${fbReady ? (firebaseProjectId ?? 'Connected') : 'Not configured'}${_appSignatureSha1.isNotEmpty ? ' | SHA-1: $_appSignatureSha1' : ''}',
     );
@@ -1070,6 +1071,7 @@ class AppState extends ChangeNotifier {
     required String batchCode,
     required int vendorId,
     required String fruitName,
+    String quality = '',
     required StockUnit stockUnit,
     StockSource stockSource = StockSource.vendor,
     double purchaseUnitCost = 0.0,
@@ -1086,6 +1088,7 @@ class AppState extends ChangeNotifier {
       batchCode: batchCode.trim(),
       vendorId: vendorId,
       fruitName: fruitName.trim(),
+      quality: quality.trim(),
       stockUnit: stockUnit,
       stockSource: stockSource,
       purchaseUnitCost:
@@ -1138,11 +1141,25 @@ class AppState extends ChangeNotifier {
   Future<List<SaleItem>> getUnsettledSaleItemsForVendor(int vendorId) =>
       _db.getUnsettledSaleItemsForVendor(vendorId);
 
+  bool vendorHasAnyStock(int vendorId) =>
+      _allBatches.any((b) => b.vendorId == vendorId);
+
+  List<Vendor> get vendorsWithStocks {
+    final vendorIdsWithStock = _allBatches.map((b) => b.vendorId).toSet();
+    return _vendors
+        .where((v) => v.id != null && vendorIdsWithStock.contains(v.id))
+        .toList();
+  }
+
+  Future<List<LaborPayment>> getUnsettledVendorLaborCharges(int vendorId) =>
+      _db.getUnsettledVendorLaborCharges(vendorId);
+
   Future<VendorSettlement> settleVendor({
     required Vendor vendor,
     FruitBatch? batch,
     required double laborCharge,
     required double transportCharge,
+    String paymentMethod = 'cash',
     String notes = '',
     List<SaleItem>? editedItems,
     Set<int>? onlyItemIds,
@@ -1155,6 +1172,7 @@ class AppState extends ChangeNotifier {
       batch: batch,
       laborCharge: laborCharge,
       transportCharge: transportCharge,
+      paymentMethod: paymentMethod,
       notes: notes,
       editedItems: editedItems,
       onlyItemIds: onlyItemIds,
@@ -1244,6 +1262,10 @@ class AppState extends ChangeNotifier {
   Future<LaborPayment> recordLaborPayment({
     required String workerName,
     required double amount,
+    String paymentMethod = 'cash',
+    String category = 'other',
+    int? vendorId,
+    String vendorName = '',
     String notes = '',
   }) async {
     if (!isFullAccess) {
@@ -1252,11 +1274,29 @@ class AppState extends ChangeNotifier {
     final payment = await _db.insertLaborPayment(
       workerName: workerName,
       amount: amount,
+      paymentMethod: paymentMethod,
+      category: category,
+      vendorId: vendorId,
+      vendorName: vendorName,
       notes: notes,
     );
     await refreshAll();
     _triggerBackgroundFirebaseSync();
     return payment;
+  }
+
+  Future<NonStockBillRecord> saveNonStockBill(NonStockBillRecord record) async {
+    final saved = await _db.insertNonStockBill(record);
+    _triggerBackgroundFirebaseSync();
+    return saved;
+  }
+
+  Future<List<NonStockBillRecord>> getNonStockBills({DateTime? date}) =>
+      _db.getNonStockBills(date: date);
+
+  Future<void> deleteNonStockBill(int id) async {
+    await _db.deleteNonStockBill(id);
+    _triggerBackgroundFirebaseSync();
   }
 
   // -------------------- POS SALE & RETURN ACTIONS --------------------

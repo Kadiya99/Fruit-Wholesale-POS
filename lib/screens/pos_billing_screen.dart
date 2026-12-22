@@ -7,6 +7,7 @@ import '../models/fruit_batch.dart';
 import '../models/fruit_catalog_item.dart';
 import '../models/labor_payment.dart';
 import '../models/sale.dart';
+import '../models/vendor.dart';
 import '../providers/app_state.dart';
 import '../services/receipt_renderer.dart';
 import '../services/thermal_printer_service.dart';
@@ -575,12 +576,12 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
                                   child: Icon(Icons.engineering_outlined),
                                 ),
                                 title: Text(
-                                  '${lp.voucherNo} • ${lp.workerName}',
+                                  '${lp.voucherNo} [${lp.isBank ? "BANK" : "CASH"}] • ${lp.workerName}',
                                   style: const TextStyle(
                                       fontWeight: FontWeight.bold),
                                 ),
                                 subtitle: Text(
-                                  '${_dateTimeFmt.format(lp.paidAt)}${lp.notes.isNotEmpty ? '\n${lp.notes}' : ''}',
+                                  '${_dateTimeFmt.format(lp.paidAt)}${lp.isVendorLabor ? ' • ${s.t("වෙන්ඩර් කම්කරු", "Vendor Labor")}' : lp.isVendorOtherCharge ? ' • ${s.t("වෙන්ඩර් වෙනත් ගාස්තු", "Vendor Charge")}' : lp.isVendorSettlement ? ' • ${s.t("වෙන්ඩර් පියවීම", "Vendor Settlement")}' : ''}${lp.notes.isNotEmpty ? '\n${lp.notes}' : ''}',
                                 ),
                                 trailing: Text(
                                   '${s.currency} ${_money.format(lp.amount)}',
@@ -620,79 +621,203 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
   Future<void> _openLaborPaymentDialog() async {
     final state = context.read<AppState>();
     final s = state.strings;
+    final vendorsWithStock = state.vendorsWithStocks;
+    String category = vendorsWithStock.isNotEmpty ? 'vendor_labor' : 'other';
+    Vendor? selectedVendor =
+        vendorsWithStock.isNotEmpty ? vendorsWithStock.first : null;
+    String payMethod = 'cash';
     final workerCtrl = TextEditingController();
     final amountCtrl = TextEditingController();
     final notesCtrl = TextEditingController();
 
     final created = await showDialog<LaborPayment>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Row(
-          children: [
-            Expanded(child: Text(s.laborPayment)),
-            TextButton.icon(
-              onPressed: () {
-                Navigator.pop(ctx);
-                _openLaborHistorySheet();
-              },
-              icon: const Icon(Icons.history, size: 18),
-              label: Text(s.history),
-            ),
-          ],
-        ),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: Row(
             children: [
-              TextField(
-                controller: workerCtrl,
-                autofocus: true,
-                decoration: InputDecoration(
-                  labelText: s.workerName,
-                  border: const OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: amountCtrl,
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
-                decoration: InputDecoration(
-                  labelText: s.amount,
-                  prefixText: '${s.currency} ',
-                  border: const OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: notesCtrl,
-                decoration: InputDecoration(
-                  labelText: s.notes,
-                  border: const OutlineInputBorder(),
-                ),
+              Expanded(child: Text(s.laborPayment)),
+              TextButton.icon(
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  _openLaborHistorySheet();
+                },
+                icon: const Icon(Icons.history, size: 18),
+                label: Text(s.history),
               ),
             ],
           ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SegmentedButton<String>(
+                  segments: [
+                    ButtonSegment(
+                      value: 'vendor_labor',
+                      label: Text(
+                        s.t('වෙන්ඩර් කම්කරු', 'Vendors Labor'),
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ),
+                    ButtonSegment(
+                      value: 'other',
+                      label: Text(
+                        s.t('වෙනත්', 'Others'),
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ),
+                  ],
+                  selected: {category},
+                  onSelectionChanged: (sel) =>
+                      setDlg(() => category = sel.first),
+                ),
+                const SizedBox(height: 10),
+                if (category == 'vendor_labor') ...[
+                  if (vendorsWithStock.isEmpty)
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: Colors.orange.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        s.t(
+                          'තොග ඇති වෙන්ඩර්වරුන් නොමැත. පළමුව බඩු භාරගැනීම (Stock In) සිදු කරන්න.',
+                          'No vendors with stocks found. Add Stock In first.',
+                        ),
+                        style: const TextStyle(fontSize: 12.5),
+                      ),
+                    )
+                  else ...[
+                    DropdownButtonFormField<int>(
+                      isExpanded: true,
+                      initialValue: selectedVendor?.id,
+                      decoration: InputDecoration(
+                        labelText: s.t(
+                          'වෙන්ඩර් තෝරන්න (තොග ඇති අය)',
+                          'Select Vendor (With Stocks)',
+                        ),
+                        border: const OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      items: vendorsWithStock
+                          .map((v) => DropdownMenuItem(
+                                value: v.id,
+                                child: Text(
+                                  v.displayNameWithArea,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ))
+                          .toList(),
+                      onChanged: (id) {
+                        if (id == null) return;
+                        setDlg(() {
+                          selectedVendor = vendorsWithStock
+                              .firstWhere((v) => v.id == id);
+                        });
+                      },
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      s.t(
+                        'මෙම කම්කරු ගාස්තුව වෙන්ඩර් ගිණුම් පියවීමට (Vendor Settlement) ස්වයංක්‍රීයව එක් වේ.',
+                        'Automatically added to this vendor\'s Vendor Settlement.',
+                      ),
+                      style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                            color: Colors.indigo.shade700,
+                          ),
+                    ),
+                  ],
+                ] else ...[
+                  TextField(
+                    controller: workerCtrl,
+                    autofocus: true,
+                    decoration: InputDecoration(
+                      labelText: s.workerName,
+                      border: const OutlineInputBorder(),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 10),
+                SegmentedButton<String>(
+                  segments: [
+                    ButtonSegment(
+                      value: 'cash',
+                      icon: const Icon(Icons.payments_outlined, size: 16),
+                      label: Text(s.cash),
+                    ),
+                    ButtonSegment(
+                      value: 'bank',
+                      icon: const Icon(Icons.account_balance_outlined, size: 16),
+                      label: Text(s.bank),
+                    ),
+                  ],
+                  selected: {payMethod},
+                  onSelectionChanged: (sel) =>
+                      setDlg(() => payMethod = sel.first),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: amountCtrl,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  decoration: InputDecoration(
+                    labelText: s.amount,
+                    prefixText: '${s.currency} ',
+                    border: const OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: notesCtrl,
+                  decoration: InputDecoration(
+                    labelText: s.notes,
+                    border: const OutlineInputBorder(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: Text(s.cancel),
+            ),
+            FilledButton(
+              onPressed: () async {
+                final amt = double.tryParse(amountCtrl.text.trim()) ?? 0.0;
+                if (amt <= 0) return;
+                if (category == 'vendor_labor') {
+                  if (selectedVendor == null) return;
+                  final payment = await state.recordLaborPayment(
+                    workerName:
+                        '${s.t("වෙන්ඩර් කම්කරු", "Vendor Labor")}: ${selectedVendor!.name}',
+                    amount: amt,
+                    paymentMethod: payMethod,
+                    category: 'vendor_labor',
+                    vendorId: selectedVendor!.id,
+                    vendorName: selectedVendor!.name,
+                    notes: notesCtrl.text.trim(),
+                  );
+                  if (ctx.mounted) Navigator.pop(ctx, payment);
+                } else {
+                  if (workerCtrl.text.trim().isEmpty) return;
+                  final payment = await state.recordLaborPayment(
+                    workerName: workerCtrl.text.trim(),
+                    amount: amt,
+                    paymentMethod: payMethod,
+                    category: 'other',
+                    notes: notesCtrl.text.trim(),
+                  );
+                  if (ctx.mounted) Navigator.pop(ctx, payment);
+                }
+              },
+              child: Text(s.save),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text(s.cancel),
-          ),
-          FilledButton(
-            onPressed: () async {
-              final amt = double.tryParse(amountCtrl.text.trim()) ?? 0.0;
-              if (workerCtrl.text.trim().isEmpty || amt <= 0) return;
-              final payment = await state.recordLaborPayment(
-                workerName: workerCtrl.text.trim(),
-                amount: amt,
-                notes: notesCtrl.text.trim(),
-              );
-              if (ctx.mounted) Navigator.pop(ctx, payment);
-            },
-            child: Text(s.save),
-          ),
-        ],
       ),
     );
 
@@ -1875,9 +2000,9 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
           ? ListView(
               padding: const EdgeInsets.all(14),
               children: [
-                if (state.isFullAccess) ...[
-                  Row(
-                    children: [
+                Row(
+                  children: [
+                    if (state.isFullAccess) ...[
                       Expanded(
                         child: FilledButton.tonalIcon(
                           onPressed: _openLaborPaymentDialog,
@@ -1886,17 +2011,24 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
                         ),
                       ),
                       const SizedBox(width: 10),
-                      Expanded(
-                        child: FilledButton.tonalIcon(
-                          onPressed: _openExtraCreditPaidFlow,
-                          icon: const Icon(Icons.payments_outlined),
-                          label: Text(s.settleCredit),
-                        ),
-                      ),
                     ],
-                  ),
-                  const SizedBox(height: 12),
-                ],
+                    Expanded(
+                      child: FilledButton.tonalIcon(
+                        onPressed: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const NonStockBillScreen(),
+                            ),
+                          );
+                        },
+                        icon: const Icon(Icons.receipt_outlined),
+                        label: Text(s.t('තොග-රහිත බිල්', 'Non-Stock Bills')),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
                 // Simple Mode: Batch Picker Popup Button + Price By (Default KG) + Qty/Price
                 Card(
                   child: Padding(
@@ -2237,10 +2369,10 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
           : ListView(
         padding: const EdgeInsets.all(14),
         children: [
-          // Quick Inline Actions (Labor Payment & Settle Credit) — Full Access Only
-          if (state.isFullAccess) ...[
-            Row(
-              children: [
+          // Quick Inline Actions (Other Payments & Non-Stock Bills)
+          Row(
+            children: [
+              if (state.isFullAccess) ...[
                 Expanded(
                   child: FilledButton.tonalIcon(
                     onPressed: _openLaborPaymentDialog,
@@ -2249,17 +2381,24 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
                   ),
                 ),
                 const SizedBox(width: 10),
-                Expanded(
-                  child: FilledButton.tonalIcon(
-                    onPressed: _openExtraCreditPaidFlow,
-                    icon: const Icon(Icons.payments_outlined),
-                    label: Text(s.settleCredit),
-                  ),
-                ),
               ],
-            ),
-            const SizedBox(height: 12),
-          ],
+              Expanded(
+                child: FilledButton.tonalIcon(
+                  onPressed: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const NonStockBillScreen(),
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.receipt_outlined),
+                  label: Text(s.t('තොග-රහිත බිල්', 'Non-Stock Bills')),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
 
           // 1. Batch & Item Entry Card
           Card(

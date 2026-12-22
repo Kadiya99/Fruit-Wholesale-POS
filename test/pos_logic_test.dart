@@ -6,6 +6,7 @@ import 'package:fruit_wholesale_pos/models/customer.dart';
 import 'package:fruit_wholesale_pos/models/fruit_batch.dart';
 import 'package:fruit_wholesale_pos/models/fruit_catalog_item.dart';
 import 'package:fruit_wholesale_pos/models/labor_payment.dart';
+import 'package:fruit_wholesale_pos/models/non_stock_bill_record.dart';
 import 'package:fruit_wholesale_pos/models/sale.dart';
 import 'package:fruit_wholesale_pos/models/sale_return.dart';
 import 'package:fruit_wholesale_pos/models/shop_settings.dart';
@@ -764,8 +765,77 @@ void main() {
     expect(const AppStrings(AppLanguage.en).transportFee, 'Other Charge');
     expect(const AppStrings(AppLanguage.si).transportFee, 'වෙනත් ගාස්තු');
 
-    // 4. Version bump to v1.2.3
-    expect(AppUpdateService.currentVersion, '1.2.3');
+    // 4. Version progression check
     expect(AppUpdateService.compareVersions('1.2.3', '1.2.2'), greaterThan(0));
+  });
+
+  test('v1.2.4 Non-Stock Bills history, Fruit quality, Vendor Labor/Other Charges & Cash/Bank settlement', () {
+    // 1. NonStockBillRecord round-trip
+    final nsb = NonStockBillRecord(
+      id: 1,
+      customerName: 'Nimal',
+      notes: 'Quick print',
+      items: const [
+        NonStockBillItem(itemName: 'Mango', quantity: 5, unitPrice: 300, boxes: 2),
+      ],
+      totalAmount: 1500,
+      totalBoxes: 2,
+      createdAt: DateTime(2026, 12, 22, 10, 30),
+    );
+    final nsbRestored = NonStockBillRecord.fromMap(nsb.toMap());
+    expect(nsbRestored.customerName, 'Nimal');
+    expect(nsbRestored.items.length, 1);
+    expect(nsbRestored.items.first.itemName, 'Mango');
+    expect(nsbRestored.totalAmount, 1500);
+    expect(nsbRestored.totalBoxes, 2);
+
+    // 2. FruitBatch quality round-trip
+    final qb = FruitBatch(
+      id: 11,
+      batchCode: 'UG-12/22-01',
+      vendorId: 3,
+      fruitName: 'අඹ / Mango',
+      quality: 'Grade A',
+      initialWeightKg: 50,
+      remainingWeightKg: 50,
+      receivedAt: DateTime(2026, 12, 22, 9, 0),
+    );
+    expect(FruitBatch.fromMap(qb.toMap()).quality, 'Grade A');
+
+    // 3. LaborPayment paymentMethod (cash vs bank) & category round-trip
+    final lpBank = LaborPayment(
+      id: 5,
+      voucherNo: '#LB-1005',
+      workerName: 'UG — Ice Charge',
+      amount: 1200,
+      paymentMethod: 'bank',
+      category: 'vendor_other_charge',
+      vendorId: 3,
+      vendorName: 'UG',
+      notes: 'Ice',
+      paidAt: DateTime(2026, 12, 22, 11, 0),
+    );
+    final lpRestored = LaborPayment.fromMap(lpBank.toMap());
+    expect(lpRestored.isBank, isTrue);
+    expect(lpRestored.isVendorOtherCharge, isTrue);
+    expect(lpRestored.vendorId, 3);
+
+    // 4. VendorSettlement paymentMethod round-trip
+    final vs = VendorSettlement(
+      id: 2,
+      settlementNo: '#VS-1002',
+      vendorId: 3,
+      vendorName: 'UG',
+      grossSales: 5000,
+      commissionAmount: 500,
+      netPayable: 4500,
+      paymentMethod: 'bank',
+      settledAt: DateTime(2026, 12, 22, 15, 0),
+    );
+    expect(VendorSettlement.fromMap(vs.toMap()).paymentMethod, 'bank');
+
+    // 5. Version bump to v1.2.4
+    expect(AppUpdateService.currentVersion, '1.2.4');
+    expect(AppUpdateService.compareVersions('1.2.4', '1.2.3'), greaterThan(0));
   });
 }

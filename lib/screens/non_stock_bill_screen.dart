@@ -2,6 +2,7 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../models/non_stock_bill_record.dart';
 import '../providers/app_state.dart';
 import '../services/receipt_renderer.dart';
 import '../widgets/receipt_preview_dialog.dart';
@@ -47,6 +48,8 @@ class NonStockBillScreen extends StatefulWidget {
 
 class _NonStockBillScreenState extends State<NonStockBillScreen> {
   static final _money = NumberFormat('#,##0.00');
+  static final _dtFmt = DateFormat('yyyy-MM-dd HH:mm');
+  static final _dateFmt = DateFormat('yyyy-MM-dd');
   final _customerCtrl = TextEditingController();
   final List<_EditableRow> _rows = [_EditableRow()];
 
@@ -88,6 +91,17 @@ class _NonStockBillScreenState extends State<NonStockBillScreen> {
       return;
     }
 
+    // Save to Non-Stock Bills history (does NOT affect sales, stock, or invoice numbers)
+    final totalAmt = items.fold<double>(0.0, (sum, i) => sum + i.lineTotal);
+    final totalBx = items.fold<int>(0, (sum, i) => sum + i.boxes);
+    await state.saveNonStockBill(NonStockBillRecord(
+      customerName: _customerCtrl.text.trim(),
+      items: items,
+      totalAmount: double.parse(totalAmt.toStringAsFixed(2)),
+      totalBoxes: totalBx,
+      createdAt: DateTime.now(),
+    ));
+
     final rendered = await ReceiptRenderer.renderNonStockBillReceipt(
       items: items,
       settings: state.settings,
@@ -102,6 +116,209 @@ class _NonStockBillScreenState extends State<NonStockBillScreen> {
     );
   }
 
+  Future<void> _openHistorySheet() async {
+    final state = context.read<AppState>();
+    final s = state.strings;
+    DateTime? selectedDate;
+    List<NonStockBillRecord> records = await state.getNonStockBills();
+    if (!mounted) return;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.78,
+          maxChildSize: 0.94,
+          builder: (ctx, scrollCtrl) => Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 12, 8),
+                child: Row(
+                  children: [
+                    const Icon(Icons.history),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        s.t('තොග-රහිත බිල්පත් ඉතිහාසය', 'Non-Stock Bills History'),
+                        style: Theme.of(ctx)
+                            .textTheme
+                            .titleMedium
+                            ?.copyWith(fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close),
+                      onPressed: () => Navigator.pop(ctx),
+                    ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () async {
+                          final picked = await showDatePicker(
+                            context: ctx,
+                            initialDate: selectedDate ?? DateTime.now(),
+                            firstDate: DateTime(2020),
+                            lastDate: DateTime(2035),
+                          );
+                          if (picked != null) {
+                            final loaded =
+                                await state.getNonStockBills(date: picked);
+                            if (ctx.mounted) {
+                              setSheet(() {
+                                selectedDate = picked;
+                                records = loaded;
+                              });
+                            }
+                          }
+                        },
+                        icon: const Icon(Icons.calendar_today, size: 16),
+                        label: Text(
+                          selectedDate == null
+                              ? s.t('දිනය තෝරන්න (සියලු දින)', 'Select Date (All Dates)')
+                              : '${s.date}: ${_dateFmt.format(selectedDate!)}',
+                        ),
+                      ),
+                    ),
+                    if (selectedDate != null) ...[
+                      const SizedBox(width: 8),
+                      TextButton(
+                        onPressed: () async {
+                          final loaded = await state.getNonStockBills();
+                          if (ctx.mounted) {
+                            setSheet(() {
+                              selectedDate = null;
+                              records = loaded;
+                            });
+                          }
+                        },
+                        child: Text(s.t('සියල්ල', 'All')),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: 6),
+              Expanded(
+                child: records.isEmpty
+                    ? Center(child: Text(s.noData))
+                    : ListView.builder(
+                        controller: scrollCtrl,
+                        padding: const EdgeInsets.fromLTRB(14, 4, 14, 16),
+                        itemCount: records.length,
+                        itemBuilder: (_, i) {
+                          final rec = records[i];
+                          final cust = rec.customerName.trim().isNotEmpty
+                              ? rec.customerName.trim()
+                              : s.walkInCustomer;
+                          return Card(
+                            margin: const EdgeInsets.only(bottom: 8),
+                            child: ListTile(
+                              leading: const CircleAvatar(
+                                child: Icon(Icons.receipt_outlined),
+                              ),
+                              title: Text(
+                                '$cust • ${s.currency} ${_money.format(rec.totalAmount)}',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.bold),
+                              ),
+                              subtitle: Text(
+                                '${_dtFmt.format(rec.createdAt)} • ${rec.items.length} ${s.t("අයිතම", "items")}${rec.totalBoxes > 0 ? ' • ${rec.totalBoxes} ${s.unitBoxes}' : ''}',
+                              ),
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  IconButton(
+                                    tooltip: s.previewReceipt,
+                                    icon: const Icon(Icons.print_outlined),
+                                    onPressed: () async {
+                                      final rendered = await ReceiptRenderer
+                                          .renderNonStockBillReceipt(
+                                        items: rec.items,
+                                        settings: state.settings,
+                                        strings: s,
+                                        customerName: rec.customerName,
+                                      );
+                                      if (!ctx.mounted) return;
+                                      await ReceiptPreviewDialog.show(
+                                        ctx,
+                                        rendered: rendered,
+                                        title: s.nonStockBillTitle,
+                                      );
+                                    },
+                                  ),
+                                  IconButton(
+                                    tooltip: s.t('ඉතිහාසයෙන් ඉවත් කරන්න',
+                                        'Remove from History'),
+                                    icon: Icon(
+                                      Icons.delete_outline,
+                                      color: Colors.red.shade700,
+                                    ),
+                                    onPressed: () async {
+                                      if (rec.id == null) return;
+                                      final confirm = await showDialog<bool>(
+                                        context: ctx,
+                                        builder: (c2) => AlertDialog(
+                                          title: Text(s.t(
+                                            'ඉතිහාසයෙන් ඉවත් කරන්නද?',
+                                            'Remove from History?',
+                                          )),
+                                          content: Text(s.t(
+                                            'මෙම තොග-රහිත බිල ඉතිහාසයෙන් මකා දමන්නද?',
+                                            'Delete this Non-Stock Bill from history?',
+                                          )),
+                                          actions: [
+                                            TextButton(
+                                              onPressed: () =>
+                                                  Navigator.pop(c2, false),
+                                              child: Text(s.cancel),
+                                            ),
+                                            FilledButton(
+                                              style: FilledButton.styleFrom(
+                                                backgroundColor:
+                                                    Colors.red.shade700,
+                                              ),
+                                              onPressed: () =>
+                                                  Navigator.pop(c2, true),
+                                              child: Text(
+                                                s.t('ඉවත් කරන්න', 'Remove'),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      );
+                                      if (confirm == true) {
+                                        await state.deleteNonStockBill(rec.id!);
+                                        final refreshed =
+                                            await state.getNonStockBills(
+                                                date: selectedDate);
+                                        if (ctx.mounted) {
+                                          setSheet(() => records = refreshed);
+                                        }
+                                      }
+                                    },
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
@@ -111,6 +328,11 @@ class _NonStockBillScreenState extends State<NonStockBillScreen> {
       appBar: AppBar(
         title: Text(s.nonStockBillTitle),
         actions: [
+          TextButton.icon(
+            onPressed: _openHistorySheet,
+            icon: const Icon(Icons.history, size: 18),
+            label: Text(s.history),
+          ),
           TextButton.icon(
             onPressed: () {
               setState(() {

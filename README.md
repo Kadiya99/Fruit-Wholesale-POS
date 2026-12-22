@@ -1,6 +1,6 @@
-# 🥭 Fruit Wholesale POS — Android (`v1.2.3`)
+# 🥭 Fruit Wholesale POS — Android (`v1.2.4`)
 
-![Version](https://img.shields.io/badge/version-1.2.3-1B7F4B)
+![Version](https://img.shields.io/badge/version-1.2.4-1B7F4B)
 ![Platform](https://img.shields.io/badge/platform-Android-3DDC84)
 ![Flutter](https://img.shields.io/badge/built%20with-Flutter-02569B)
 ![Languages](https://img.shields.io/badge/UI-%E0%B7%83%E0%B7%92%E0%B6%82%E0%B7%84%E0%B6%BD%20%7C%20English-orange)
@@ -27,18 +27,18 @@ An offline-first Android Point-of-Sale (POS) application built for Sri Lankan wh
   - **Optional Previous Credit Balance on Bill**: Show customer's prior outstanding balance and new total due on printed bills without double-counting.
   - **Same-Day Credit Settlement Rule**: Credits settled the same day automatically shift from Credit Given to Cash Sales without double-counting Cash in Hand.
 - **Smart Customer Picker**: Instant searchable customer list, **+ Add New Customer** (**Temporary** for this bill only or **Permanent** saved to DB), Walk-in Customer support, and credit limit warnings.
-- **Non-Stock Quick Bill**: Print ad-hoc item bills (editable Item Name, Qty, Price, Box Count) with **no invoice number** and zero impact on stock or sales records.
+- **Non-Stock Bills with History (`v1.2.4`)**: Accessible directly inside POS Billing (replacing Settle Credit) — print ad-hoc item bills (editable Item Name, Qty, Price, Box Count) with **no invoice number** and zero impact on stock or sales, plus full **Non-Stock Bills History** with **Select Date** filtering, Reprint, and **Remove from History**.
 - **Bill Sharing (PNG & PDF) with Color Company Logo**: Share completed bills and receipts as **PNG** or **PDF** with your color **Company Logo** as the receipt header.
-- **Other Payments, Settle Credit & Item Returns**: Inline Other Payments (saves quietly; print vouchers anytime from **Other Payments History** with Today/All filter), Settle Credit, Discount (Rs.), Additional Charges *(Full Access)*, and KG/Box Returns (auto-removes returned bills from Recent Bills and nets out Vendor Settlements).
+- **Other Payments (`Vendors Labor Charge` & `Others`) & Item Returns (`v1.2.4`)**: Record **Vendors Labor Charge** (lists only vendors with stocks and automatically adds to their next **Vendor Settlement**) or general **Others** payments (Cash or Bank), saves quietly (print anytime from **Other Payments History** with Today/All filter), plus Discount (Rs.), Additional Charges *(Full Access)*, and KG/Box Returns.
 
 ### 2. Notifications (`v1.2.2`)
 - **Bill Release Notifications**: Native Android notification whenever a new POS bill is issued.
 - **3-Day License Expiry Reminder**: High-priority reminder notification when your Full Access license is expiring within **≤ 3 days**.
 
 ### 3. Vendors, Stocks & Customers
-- **Simplified Vendor List & Smart Batch IDs**: Click-to-view vendor profiles, quick **+ Add Vendor** and **+ Add Fruit Type** inside Stock In, and automatic `VendorName-MM/DD-NN` batch IDs for both **Vendor Stock** (consignment commission) and **Purchased Stock** (`PUR-...`, 0% commission).
+- **Simplified Accordion Vendor List, Stock-In Fruit Tiles + Quality & Vendor Other Charges (`v1.2.4`)**: Selecting a vendor automatically closes other vendors' dropdowns; vendors with stock get a dedicated **Other Charges** button with note (Cash deducts from Cash in Hand & adds to Other Payments; Bank logs as Bank Other Payment). **Stock In** uses selectable **Fruit Type Tiles** with **Quality Selection** (`Standard / Grade A / Grade B / Grade C / Ripe / Raw`) underneath, quick **+ Add Vendor** / **+ Add Fruit Type**, and smart `VendorName-MM/DD-NN` batch IDs for both **Vendor Stock** and **Purchased Stock** (`PUR-...`, 0% commission).
 - **Clear Stock (`Add as Damage` or `Remove`) & Damage Stock on Vendor Settlement (`v1.2.3`)**: Replaced the old Complete button with **Clear Stock** — record leftover unsold fruit as **Damage** (automatically itemized in the **Vendor Settlement Bill**) or **Remove** directly.
-- **Split & Editable Vendor Settlements** *(Full Access)*: Settle all unsettled stock, split by stock date, or select custom items with checkboxes; edit stock price, commission, or quantity before settling, with automatic **Damage Stock** section included on settlement receipts.
+- **Split, Editable & Cash/Bank Vendor Settlements (`v1.2.4`)** *(Full Access)*: Automatically includes unsettled **Vendors Labor Charges**, lets you settle all/by-date/custom stock with editable price/commission/qty, and choose **Cash** (auto-deducts from Cash in Hand & adds to Other Payments) or **Bank** settlement.
 - **Customers & Old Credit History**: 3-tab customer ledger (**Old Credit History** *[Full Access]*, **Credit Invoices**, **Payments** + Print History), `#OC-...` opening/old credit entries *(Full Access)*, and **Remove Customer** *(Full Access)* while preserving past bills.
 
 ### 4. Wi-Fi, Bluetooth & USB OTG Thermal Printing
@@ -48,7 +48,7 @@ An offline-first Android Point-of-Sale (POS) application built for Sri Lankan wh
 - **Interactive Test Print Preview**: Adjust **Print Contrast (`0%–100%`)** and **Bill Font Size (`80%–140%`)** live before printing; customize logo scale (`50% / 75% / 100%`), styled bilingual footers, and app branding footer (enabled by default, toggleable for Full Access).
 
 ### 5. Reports & Analytics *(Full Access)*
-- **Daily Sales Report — Sold Items & Prices + Every Bill Printable (`v1.2.3`)**: Printing **Today's Sale** now prints the itemized **Sold Items & Prices** breakdown alongside daily totals. Tap any metric for brief history, and tap **any bill, credit payment, item return, or other payment** inside every section to open its full receipt Print/Share Preview (including Customer + Shop copies for Cheque bills). Separately tracks **Bank Sales**, **Cash Credit**, and **Cheque Credit** (with Cheque No).
+- **Daily Sales Report — Color-Coded Credit/Partial Status, Sold Items & Prices + Every Bill Printable (`v1.2.4`)**: In **Today's Sales Brief History**, Credit & Partial payee invoices highlight in **Red** if unpaid today and **Blue** if paid. Printing **Today's Sale** prints the itemized **Sold Items & Prices** breakdown alongside daily totals. Tap any bill, credit payment, return, or other payment row to open its full receipt Print/Share Preview (including Customer + Shop copies for Cheque bills). Separately tracks **Bank Sales**, **Cash Credit**, and **Cheque Credit** (with Cheque No).
 - **Daily Commission**, **Vendor Statement** (brief history on tap), **Customer Outstanding**, and **Purchased Stock History** (`All Dates / Selected Date`).
 - **Interactive Dashboard & Safe Exit (`v1.2.3`)**: Click any KPI tile for live history; customizable Quick Actions (with direct **Other Payments** popup launch); sortable Recent Bills (`5 / 10 / 20 / Today's Full Bills`); and **Exit Confirmation** with a one-tap **Backup Before Exit** button.
 

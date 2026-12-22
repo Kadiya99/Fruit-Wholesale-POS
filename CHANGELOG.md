@@ -4,6 +4,29 @@ All notable changes to **Fruit Wholesale POS (Android)** are documented in this 
 
 ---
 
+## [v1.2.4] — 2026-12-22 (Build `1.2.4+15`)
+
+### ✨ New Features & Improvements
+- **POS Billing — Replace "Settle Credit" with "Non-Stock Bills" + Non-Stock Bills History**:
+  - Replaced the inline **Settle Credit** button in POS Billing (Simple & Classic modes) with **Non-Stock Bills**.
+  - Added persistent **Non-Stock Bills History** (isolated in SQLite `v9` table `non_stock_bills` — never touches sales, stock, or invoice numbers) with **Select Date** filtering, one-tap **Reprint / Preview**, and **Remove from History**.
+- **Stock In — Fruit Type Tiles & Quality Selection**:
+  - Upgraded **Stock In** (Vendor Stock & Purchased Stock) to display selectable **Fruit Type Tiles** (with search filter & quick `+ Add Fruit Type`), plus a **Quality Selection** row (`Standard`, `Grade A`, `Grade B`, `Grade C`, `Ripe`, `Raw`) underneath; quality tags display on active Stock cards.
+- **Vendors — Auto-Close Accordion & Vendor "Other Charges"**:
+  - Selecting a vendor in the **Vendors** tab automatically closes any previously expanded vendor dropdown.
+  - Whenever a vendor has stock, an **Other Charges** button (with Note & **Cash / Bank** selection) appears on their card: **Cash** deducts from **Cash in Hand** and adds to **Other Payments**; **Bank** records as a Bank Other Payment without reducing Cash in Hand.
+- **Other Payments — `Vendors Labor Charge` vs `Others`**:
+  - Added category selection in **Other Payments**: **`Vendors Labor Charge`** (lists **only vendors who have stocks** and automatically pre-loads into that vendor's next **Vendor Settlement**) and **`Others`** (general payee/expense), both supporting **Cash / Bank**.
+- **Vendor Settlement — `Cash` or `Bank` Settlement Option**:
+  - Added **Cash** vs **Bank** payment selection when settling a vendor: selecting **Cash** automatically deducts the settled net payable from **Cash in Hand** and records it in **Other Payments**; selecting **Bank** settles via Bank without affecting Cash in Hand.
+- **Reports → Today's Sales Brief History — Red/Blue Credit & Partial Status**:
+  - For **Credit** and **Partial** payee customers in **Today's Sales — Brief History**, invoices display in **Red** if the customer hasn't paid today and in **Blue** if paid (Cash & Bank bills keep default styling).
+
+### 🔐 Security & Documentation
+- Updated `SECURITY.md` and `README.md` to `v1.2.4` (covering Cash vs. Bank Cash-in-Hand isolation, Non-Stock Bills history isolation & Vendor Settlement audit trail).
+
+---
+
 ## [v1.2.3] — 2026-12-19 (Build `1.2.3+14`)
 
 ### ✨ New Features & Improvements

@@ -349,10 +349,11 @@ class _VendorsScreenState extends State<VendorsScreen>
     if (!mounted) return;
 
     StockUnit selectedUnit = isEdit ? existingBatch.stockUnit : StockUnit.kg;
+    String selectedQuality = isEdit ? existingBatch.quality : '';
     final batchCtrl = TextEditingController(text: batchCode);
     final fruitCtrl =
         TextEditingController(text: isEdit ? existingBatch.fruitName : '');
-    TextEditingController? activeFruitFieldCtrl;
+    String fruitFilter = '';
     final qtyCtrl = TextEditingController(
       text: isEdit
           ? (existingBatch.isBoxes
@@ -511,53 +512,117 @@ class _VendorsScreenState extends State<VendorsScreen>
                     decoration: InputDecoration(labelText: s.batchCode),
                   ),
                   const SizedBox(height: 10),
-                  Autocomplete<String>(
-                    initialValue: TextEditingValue(text: fruitCtrl.text),
-                    optionsBuilder: (val) {
-                      final options = state.fruits.isNotEmpty
-                          ? state.fruits.map((f) => f.name).toList()
-                          : FruitBatch.commonFruitSuggestions;
-                      if (val.text.isEmpty) {
-                        return options;
-                      }
-                      return options.where((f) =>
-                          f.toLowerCase().contains(val.text.toLowerCase()));
-                    },
-                    onSelected: (selection) {
-                      fruitCtrl.text = selection;
-                    },
-                    fieldViewBuilder: (ctx, ctrl, focus, onSubmit) {
-                      activeFruitFieldCtrl = ctrl;
-                      return TextField(
-                        controller: ctrl,
-                        focusNode: focus,
-                        onChanged: (v) => fruitCtrl.text = v,
-                        decoration: InputDecoration(
-                          labelText: s.fruitType,
-                          hintText: 'උදා: අඹ (කර්තකොලොම්බන්)',
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        s.fruitType,
+                        style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                              fontWeight: FontWeight.bold,
+                            ),
+                      ),
+                      TextButton.icon(
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
                         ),
-                      );
-                    },
+                        onPressed: () async {
+                          final addedFruit = await _showQuickAddFruitDialog();
+                          if (addedFruit != null && ctx.mounted) {
+                            setModalState(() {
+                              fruitCtrl.text = addedFruit;
+                              fruitFilter = '';
+                            });
+                          }
+                        },
+                        icon: const Icon(Icons.add_circle_outline, size: 16),
+                        label: Text(s.addFruitTypeBtn),
+                      ),
+                    ],
+                  ),
+                  TextField(
+                    decoration: InputDecoration(
+                      hintText: s.t('පළතුර සොයන්න...', 'Filter fruits...'),
+                      prefixIcon: const Icon(Icons.search, size: 18),
+                      border: const OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    onChanged: (v) => setModalState(() => fruitFilter = v),
+                  ),
+                  const SizedBox(height: 8),
+                  Builder(builder: (_) {
+                    final allFruitNames = state.fruits.isNotEmpty
+                        ? state.fruits.map((f) => f.name).toList()
+                        : FruitBatch.commonFruitSuggestions;
+                    final q = fruitFilter.trim().toLowerCase();
+                    final shownFruits = q.isEmpty
+                        ? allFruitNames
+                        : allFruitNames
+                            .where((f) => f.toLowerCase().contains(q))
+                            .toList();
+                    return ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 170),
+                      child: SingleChildScrollView(
+                        child: Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: shownFruits.map((fullName) {
+                            final selected = fruitCtrl.text.trim() == fullName;
+                            final displayLabel =
+                                FruitCatalogItem.resolveForLanguage(
+                              fullName,
+                              state.settings.language,
+                            );
+                            return ChoiceChip(
+                              label: Text(
+                                displayLabel,
+                                style: TextStyle(
+                                  fontWeight: selected
+                                      ? FontWeight.bold
+                                      : FontWeight.normal,
+                                  fontSize: 12.5,
+                                ),
+                              ),
+                              selected: selected,
+                              onSelected: (_) {
+                                setModalState(() => fruitCtrl.text = fullName);
+                              },
+                            );
+                          }).toList(),
+                        ),
+                      ),
+                    );
+                  }),
+                  const SizedBox(height: 10),
+                  Text(
+                    s.t('ගුණාත්මකභාවය (Quality)', 'Quality'),
+                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                          fontWeight: FontWeight.bold,
+                        ),
                   ),
                   const SizedBox(height: 6),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: FruitBatch.qualityOptions.map((qOpt) {
+                      final label = qOpt.isEmpty
+                          ? s.t('සාමාන්‍ය', 'Standard')
+                          : (qOpt == 'Ripe'
+                              ? s.t('ඉදුණු (Ripe)', 'Ripe')
+                              : qOpt == 'Raw'
+                                  ? s.t('අමු (Raw)', 'Raw')
+                                  : qOpt);
+                      final isSel = selectedQuality == qOpt;
+                      return ChoiceChip(
+                        label: Text(
+                          label,
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                        selected: isSel,
                         visualDensity: VisualDensity.compact,
-                      ),
-                      onPressed: () async {
-                        final addedFruit = await _showQuickAddFruitDialog();
-                        if (addedFruit != null && ctx.mounted) {
-                          setModalState(() {
-                            fruitCtrl.text = addedFruit;
-                            activeFruitFieldCtrl?.text = addedFruit;
-                          });
-                        }
-                      },
-                      icon: const Icon(Icons.add_circle_outline, size: 16),
-                      label: Text(s.addFruitTypeBtn),
-                    ),
+                        onSelected: (_) =>
+                            setModalState(() => selectedQuality = qOpt),
+                      );
+                    }).toList(),
                   ),
                   const SizedBox(height: 12),
                   Text(
@@ -669,6 +734,7 @@ class _VendorsScreenState extends State<VendorsScreen>
                         batchCode: batchCtrl.text.trim(),
                         vendorId: vendor.id!,
                         fruitName: fruitCtrl.text.trim(),
+                        quality: selectedQuality,
                         stockUnit: selectedUnit,
                         stockSource: selectedSource,
                         purchaseUnitCost: selectedSource == StockSource.purchased
@@ -692,6 +758,7 @@ class _VendorsScreenState extends State<VendorsScreen>
                         batchCode: batchCtrl.text,
                         vendorId: vendor.id!,
                         fruitName: fruitCtrl.text,
+                        quality: selectedQuality,
                         stockUnit: selectedUnit,
                         stockSource: selectedSource,
                         purchaseUnitCost: unitCost,
@@ -779,9 +846,19 @@ class _VendorsScreenState extends State<VendorsScreen>
             ))
         .toList();
 
-    final laborCtrl = TextEditingController(text: '0');
+    final unsettledVendorLabor =
+        await state.getUnsettledVendorLaborCharges(summary.vendor.id!);
+    if (!mounted) return;
+    final autoVendorLabor = unsettledVendorLabor.fold<double>(
+      0.0,
+      (acc, lp) => acc + lp.amount,
+    );
+    final laborCtrl = TextEditingController(
+      text: autoVendorLabor > 0 ? autoVendorLabor.toStringAsFixed(2) : '0',
+    );
     final transportCtrl = TextEditingController(text: '0');
     final notesCtrl = TextEditingController();
+    String settlementPayMethod = 'cash'; // 'cash' | 'bank'
 
     List<int> activeIndices() {
       if (splitMode == 'date') {
@@ -844,6 +921,41 @@ class _VendorsScreenState extends State<VendorsScreen>
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (unsettledVendorLabor.isNotEmpty) ...[
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: Colors.indigo.withValues(alpha: 0.10),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: Colors.indigo.shade400.withValues(alpha: 0.45),
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            s.t(
+                              'ස්වයංක්‍රීයව එක් කළ වෙන්ඩර් කම්කරු ගාස්තු:',
+                              'Auto-Included Vendors Labor Charges:',
+                            ),
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 12.5,
+                              color: Colors.indigo.shade700,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          for (final lp in unsettledVendorLabor)
+                            Text(
+                              '• ${lp.voucherNo}: ${s.currency} ${_money.format(lp.amount)}${lp.notes.isNotEmpty ? ' (${lp.notes})' : ''}',
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
                   if (unsettledDamaged.isNotEmpty) ...[
                     Container(
                       margin: const EdgeInsets.only(bottom: 10),
@@ -1107,6 +1219,44 @@ class _VendorsScreenState extends State<VendorsScreen>
                     controller: notesCtrl,
                     decoration: InputDecoration(labelText: s.notes),
                   ),
+                  const SizedBox(height: 10),
+                  Text(
+                    s.t('ගෙවීම් ක්‍රමය (Payment Method)', 'Settlement Payment Method'),
+                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                          fontWeight: FontWeight.bold,
+                        ),
+                  ),
+                  const SizedBox(height: 6),
+                  SegmentedButton<String>(
+                    segments: [
+                      ButtonSegment(
+                        value: 'cash',
+                        icon: const Icon(Icons.payments_outlined, size: 16),
+                        label: Text(s.cash),
+                      ),
+                      ButtonSegment(
+                        value: 'bank',
+                        icon: const Icon(Icons.account_balance_outlined, size: 16),
+                        label: Text(s.bank),
+                      ),
+                    ],
+                    selected: {settlementPayMethod},
+                    onSelectionChanged: (sel) =>
+                        setModalState(() => settlementPayMethod = sel.first),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    settlementPayMethod == 'cash'
+                        ? s.t(
+                            'මුදල් (Cash) තේරූ විට Cash in Hand වෙතින් අඩු වී Other Payments වෙත එක් වේ.',
+                            'Cash deducts from Cash in Hand and records in Other Payments.',
+                          )
+                        : s.t(
+                            'බැංකු (Bank) හරහා පියවීම — Cash in Hand වෙනස් නොවේ.',
+                            'Bank transfer settlement — does not deduct from Cash in Hand.',
+                          ),
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
                   const Divider(),
                   _SettlementRow(
                     label: s.netPayable,
@@ -1180,6 +1330,7 @@ class _VendorsScreenState extends State<VendorsScreen>
                           vendor: summary.vendor,
                           laborCharge: labor,
                           transportCharge: transport,
+                          paymentMethod: settlementPayMethod,
                           notes: notesCtrl.text.trim(),
                           editedItems: editedPayload,
                           onlyItemIds: onlyIds,
@@ -1204,6 +1355,136 @@ class _VendorsScreenState extends State<VendorsScreen>
         context,
         rendered: rendered,
         title: settlement.settlementNo,
+      );
+    }
+  }
+
+  Future<void> _showVendorOtherChargesDialog(Vendor vendor) async {
+    final state = context.read<AppState>();
+    final s = state.strings;
+    if (!state.isFullAccess) {
+      showFullAccessRequiredDialog(
+        context,
+        featureName: s.t('වෙනත් ගාස්තු (Other Charges)', 'Other Charges'),
+      );
+      return;
+    }
+
+    final amountCtrl = TextEditingController();
+    final noteCtrl = TextEditingController();
+    String payMethod = 'cash';
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: Text(
+            '${s.t("වෙනත් ගාස්තු", "Other Charges")} — ${vendor.displayNameWithArea}',
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SegmentedButton<String>(
+                  segments: [
+                    ButtonSegment(
+                      value: 'cash',
+                      icon: const Icon(Icons.payments_outlined, size: 16),
+                      label: Text(s.cash),
+                    ),
+                    ButtonSegment(
+                      value: 'bank',
+                      icon: const Icon(Icons.account_balance_outlined, size: 16),
+                      label: Text(s.bank),
+                    ),
+                  ],
+                  selected: {payMethod},
+                  onSelectionChanged: (sel) =>
+                      setDlg(() => payMethod = sel.first),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  payMethod == 'cash'
+                      ? s.t(
+                          'Cash in Hand වෙතින් අඩු වී Other Payments වෙත එක් වේ.',
+                          'Deducts from Cash in Hand & adds to Other Payments.',
+                        )
+                      : s.t(
+                          'Bank ලෙස Other Payments වෙත සටහන් වේ (Cash in Hand වෙනස් නොවේ).',
+                          'Recorded as Bank in Other Payments (Cash in Hand unchanged).',
+                        ),
+                  style: Theme.of(ctx).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: amountCtrl,
+                  autofocus: true,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  decoration: InputDecoration(
+                    labelText: s.amount,
+                    prefixText: '${s.currency} ',
+                    border: const OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: noteCtrl,
+                  decoration: InputDecoration(
+                    labelText: s.t('සටහන / විස්තරය (Note)', 'Note / Description'),
+                    border: const OutlineInputBorder(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(s.cancel),
+            ),
+            FilledButton(
+              onPressed: () async {
+                final amt = double.tryParse(amountCtrl.text.trim()) ?? 0.0;
+                if (amt <= 0) return;
+                final note = noteCtrl.text.trim();
+                await state.recordLaborPayment(
+                  workerName:
+                      '${vendor.name} — ${note.isNotEmpty ? note : s.t("වෙනත් ගාස්තු", "Other Charge")}',
+                  amount: amt,
+                  paymentMethod: payMethod,
+                  category: 'vendor_other_charge',
+                  vendorId: vendor.id,
+                  vendorName: vendor.name,
+                  notes: note,
+                );
+                if (ctx.mounted) Navigator.pop(ctx, true);
+              },
+              child: Text(s.save),
+            ),
+          ],
+        ),
+      ),
+    );
+    amountCtrl.dispose();
+    noteCtrl.dispose();
+
+    if (saved == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            payMethod == 'cash'
+                ? s.t(
+                    'වෙනත් ගාස්තු Cash ලෙස සුරකින ලදී (Other Payments & Cash in Hand යාවත්කාලීන විය).',
+                    'Vendor Other Charge saved as Cash (deducted from Cash in Hand & added to Other Payments).',
+                  )
+                : s.t(
+                    'වෙනත් ගාස්තු Bank ලෙස Other Payments වෙත සුරකින ලදී.',
+                    'Vendor Other Charge saved as Bank in Other Payments.',
+                  ),
+          ),
+        ),
       );
     }
   }
@@ -1471,7 +1752,9 @@ class _VendorsScreenState extends State<VendorsScreen>
                                       if (isExpanded) {
                                         _expandedVendorIds.remove(v.id);
                                       } else {
-                                        _expandedVendorIds.add(v.id!);
+                                        _expandedVendorIds
+                                          ..clear()
+                                          ..add(v.id!);
                                       }
                                     });
                                   },
@@ -1564,6 +1847,27 @@ class _VendorsScreenState extends State<VendorsScreen>
                                             ),
                                           ],
                                         ),
+                                        if (v.id != null &&
+                                            state.vendorHasAnyStock(v.id!)) ...[
+                                          const SizedBox(height: 8),
+                                          SizedBox(
+                                            width: double.infinity,
+                                            child: OutlinedButton.icon(
+                                              onPressed: () =>
+                                                  _showVendorOtherChargesDialog(
+                                                      v),
+                                              icon: Icon(
+                                                state.isFreeTier
+                                                    ? Icons.lock_outline
+                                                    : Icons.receipt_long_outlined,
+                                              ),
+                                              label: Text(
+                                                s.t('වෙනත් ගාස්තු (Other Charges)',
+                                                    'Other Charges'),
+                                              ),
+                                            ),
+                                          ),
+                                        ],
                                       ],
                                     ),
                                   ),
@@ -1648,7 +1952,7 @@ class _VendorsScreenState extends State<VendorsScreen>
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
                                   Text(
-                                    '$fruitDisplay — ${b.batchCode}',
+                                    '$fruitDisplay${b.quality.trim().isNotEmpty ? ' [${b.quality.trim()}]' : ''} — ${b.batchCode}',
                                     style: Theme.of(context)
                                         .textTheme
                                         .titleMedium

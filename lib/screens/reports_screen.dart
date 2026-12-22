@@ -172,6 +172,9 @@ class _ReportsScreenState extends State<ReportsScreen>
         title = kind == _DailyMetricKind.invoices
             ? s.t('බිල්පත් ගණන', 'Total Invoices')
             : s.todaySales;
+        final paidTodayCustomerIds = _dateCreditPayments
+            .map((cp) => cp.customerId)
+            .toSet();
         for (final sale in _dateSales) {
           printLines.add(
             '${sale.invoiceNo} ${_timeFmt.format(sale.createdAt)} ${sale.customerName} = ${s.currency} ${_money.format(sale.totalAmount)}',
@@ -188,16 +191,34 @@ class _ReportsScreenState extends State<ReportsScreen>
               '  • $fruit (${it.batchCode}): $qtyStr × ${it.unitPrice.toStringAsFixed(0)} = ${_money.format(it.lineTotal)}',
             );
           }
+          final isCreditOrPartial =
+              sale.paymentMode == PaymentMode.credit ||
+                  sale.paymentMode == PaymentMode.partial;
+          final bool paidToday = sale.remainingBalance <= 0.001 ||
+              (sale.customerId != null &&
+                  paidTodayCustomerIds.contains(sale.customerId));
+          final Color? invoiceNameColor = isCreditOrPartial
+              ? (paidToday ? Colors.blue.shade700 : Colors.red.shade700)
+              : null;
           items.add(Card(
             margin: const EdgeInsets.only(bottom: 8),
             child: ListTile(
-              leading: const CircleAvatar(child: Icon(Icons.receipt_long)),
+              leading: CircleAvatar(
+                backgroundColor: invoiceNameColor?.withValues(alpha: 0.14),
+                child: Icon(
+                  Icons.receipt_long,
+                  color: invoiceNameColor,
+                ),
+              ),
               title: Text(
                 '${sale.invoiceNo} • ${sale.customerName}',
-                style: const TextStyle(fontWeight: FontWeight.bold),
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: invoiceNameColor,
+                ),
               ),
               subtitle: Text(
-                '${_timeFmt.format(sale.createdAt)} • ${sale.paymentMode.dbValue.toUpperCase()}${sale.discount > 0 ? ' • ${s.discount}: -${_money.format(sale.discount)}' : ''}',
+                '${_timeFmt.format(sale.createdAt)} • ${sale.paymentMode.dbValue.toUpperCase()}${isCreditOrPartial ? (paidToday ? ' • ${s.t("ගෙවා ඇත", "Paid")}' : ' • ${s.t("නොගෙවූ", "Unpaid")}: ${s.currency} ${_money.format(sale.remainingBalance)}') : ''}${sale.discount > 0 ? ' • ${s.discount}: -${_money.format(sale.discount)}' : ''}',
               ),
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -652,8 +673,9 @@ class _ReportsScreenState extends State<ReportsScreen>
       case _DailyMetricKind.laborPayments:
         title = s.laborPaymentsToday;
         for (final lp in _dateLaborPayments) {
+          final methodTag = lp.isBank ? '[BANK]' : '[CASH]';
           printLines.add(
-            '${lp.voucherNo} ${_timeFmt.format(lp.paidAt)} ${lp.workerName}: ${s.currency} ${_money.format(lp.amount)}',
+            '${lp.voucherNo} $methodTag ${_timeFmt.format(lp.paidAt)} ${lp.workerName}: ${s.currency} ${_money.format(lp.amount)}',
           );
           items.add(Card(
             margin: const EdgeInsets.only(bottom: 8),
@@ -662,7 +684,7 @@ class _ReportsScreenState extends State<ReportsScreen>
                 child: Icon(Icons.engineering_outlined),
               ),
               title: Text(
-                '${lp.voucherNo} • ${lp.workerName}',
+                '${lp.voucherNo} $methodTag • ${lp.workerName}',
                 style: const TextStyle(fontWeight: FontWeight.bold),
               ),
               subtitle: Text(

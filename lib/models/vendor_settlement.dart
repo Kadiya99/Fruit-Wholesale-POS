@@ -14,6 +14,7 @@ class VendorSettlement {
   final double laborCharge;
   final double transportCharge;
   final double netPayable;
+  final String paymentMethod; // 'cash' | 'bank'
   final String notes;
   final DateTime settledAt;
   final List<SaleItem> items;
@@ -32,6 +33,7 @@ class VendorSettlement {
     this.laborCharge = 0.0,
     this.transportCharge = 0.0,
     required this.netPayable,
+    this.paymentMethod = 'cash',
     this.notes = '',
     required this.settledAt,
     this.items = const [],
@@ -56,6 +58,7 @@ class VendorSettlement {
       'labor_charge': laborCharge,
       'transport_charge': transportCharge,
       'net_payable': netPayable,
+      'payment_method': paymentMethod,
       'notes': notes,
       'settled_at': settledAt.toIso8601String(),
     };
@@ -79,6 +82,7 @@ class VendorSettlement {
       laborCharge: (map['labor_charge'] as num?)?.toDouble() ?? 0.0,
       transportCharge: (map['transport_charge'] as num?)?.toDouble() ?? 0.0,
       netPayable: (map['net_payable'] as num).toDouble(),
+      paymentMethod: (map['payment_method'] as String?) ?? 'cash',
       notes: (map['notes'] as String?) ?? '',
       settledAt: DateTime.parse(map['settled_at'] as String),
       items: items,

@@ -29,6 +29,7 @@ class FruitBatch {
   final String vendorName;
   final String vendorArea;
   final String fruitName;
+  final String quality;
   final StockUnit stockUnit;
   final StockSource stockSource;
   final double purchaseUnitCost;
@@ -53,6 +54,7 @@ class FruitBatch {
     this.vendorName = '',
     this.vendorArea = '',
     required this.fruitName,
+    this.quality = '',
     this.stockUnit = StockUnit.kg,
     this.stockSource = StockSource.vendor,
     this.purchaseUnitCost = 0.0,
@@ -101,6 +103,7 @@ class FruitBatch {
     String? vendorName,
     String? vendorArea,
     String? fruitName,
+    String? quality,
     StockUnit? stockUnit,
     StockSource? stockSource,
     double? purchaseUnitCost,
@@ -125,6 +128,7 @@ class FruitBatch {
       vendorName: vendorName ?? this.vendorName,
       vendorArea: vendorArea ?? this.vendorArea,
       fruitName: fruitName ?? this.fruitName,
+      quality: quality ?? this.quality,
       stockUnit: stockUnit ?? this.stockUnit,
       stockSource: stockSource ?? this.stockSource,
       purchaseUnitCost: purchaseUnitCost ?? this.purchaseUnitCost,
@@ -150,6 +154,7 @@ class FruitBatch {
       'batch_code': batchCode,
       'vendor_id': vendorId,
       'fruit_name': fruitName,
+      'quality': quality,
       'stock_unit': stockUnit.dbValue,
       'stock_source': stockSource.dbValue,
       'purchase_unit_cost': purchaseUnitCost,
@@ -177,6 +182,7 @@ class FruitBatch {
       vendorName: (map['vendor_name'] as String?) ?? '',
       vendorArea: (map['vendor_area'] as String?) ?? '',
       fruitName: map['fruit_name'] as String,
+      quality: (map['quality'] as String?) ?? '',
       stockUnit: StockUnit.fromDb(map['stock_unit'] as String?),
       stockSource: StockSource.fromDb(map['stock_source'] as String?),
       purchaseUnitCost: (map['purchase_unit_cost'] as num?)?.toDouble() ?? 0.0,
@@ -196,6 +202,15 @@ class FruitBatch {
       receivedAt: DateTime.parse(map['received_at'] as String),
     );
   }
+
+  static const List<String> qualityOptions = [
+    '',
+    'Grade A',
+    'Grade B',
+    'Grade C',
+    'Ripe',
+    'Raw',
+  ];
 
   static const List<String> commonFruitSuggestions = [
     'අඹ (කර්තකොලොම්බන්) / Mango (Karthakolomban)',
