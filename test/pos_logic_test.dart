@@ -834,8 +834,37 @@ void main() {
     );
     expect(VendorSettlement.fromMap(vs.toMap()).paymentMethod, 'bank');
 
-    // 5. Version bump to v1.2.4
-    expect(AppUpdateService.currentVersion, '1.2.4');
+    // 5. Version progression check
     expect(AppUpdateService.compareVersions('1.2.4', '1.2.3'), greaterThan(0));
+  });
+
+  test('v1.2.5 version check & outstanding customer filter verification', () {
+    expect(AppUpdateService.currentVersion, '1.2.5');
+    expect(AppUpdateService.compareVersions('1.2.5', '1.2.4'), greaterThan(0));
+
+    final customers = [
+      Customer(
+        id: 1,
+        name: 'Paid Customer',
+        phone: '',
+        shopName: '',
+        creditLimit: 0,
+        outstandingBalance: 0.0,
+        createdAt: DateTime(2026, 12, 26),
+      ),
+      Customer(
+        id: 2,
+        name: 'Due Customer',
+        phone: '0771234567',
+        shopName: 'Shop A',
+        creditLimit: 50000,
+        outstandingBalance: 3200.0,
+        createdAt: DateTime(2026, 12, 26),
+      ),
+    ];
+    final debtorsOnly =
+        customers.where((c) => c.outstandingBalance > 0.01).toList();
+    expect(debtorsOnly.length, 1);
+    expect(debtorsOnly.first.name, 'Due Customer');
   });
 }

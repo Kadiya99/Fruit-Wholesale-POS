@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
+import '../l10n/app_strings.dart';
 import '../models/customer.dart';
 import '../models/fruit_batch.dart';
 import '../models/fruit_catalog_item.dart';
@@ -329,7 +330,10 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text(
-                          s.selectCustomer,
+                          onlyWithBalance
+                              ? s.t('ණය පියවීම — ණය ඇති ගැනුම්කරුවන්',
+                                  'Settle Credit — Outstanding Customers')
+                              : s.selectCustomer,
                           style: Theme.of(context)
                               .textTheme
                               .titleMedium
@@ -842,6 +846,17 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
   Future<void> _openExtraCreditPaidFlow() async {
     final state = context.read<AppState>();
     final s = state.strings;
+    final hasDebtors =
+        state.customers.any((c) => c.outstandingBalance > 0.01);
+    if (!hasDebtors) {
+      _showSnack(
+        s.t(
+          'හිඟ ණය ඇති ගැනුම්කරුවන් නොමැත.',
+          'No customers with an outstanding balance.',
+        ),
+      );
+      return;
+    }
     final (cancelled, customer) = await _showCustomerSearchPicker(
       allowWalkIn: false,
       onlyWithBalance: true,
@@ -1876,6 +1891,81 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
     }
   }
 
+  Widget _buildPosTopActionButtons(AppState state, AppStrings s) {
+    Widget actionTile({
+      required VoidCallback onPressed,
+      required IconData icon,
+      required String label,
+    }) {
+      return Expanded(
+        child: FilledButton.tonal(
+          style: FilledButton.styleFrom(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
+          ),
+          onPressed: onPressed,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 19),
+              const SizedBox(height: 4),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Row(
+      children: [
+        actionTile(
+          onPressed: () {
+            if (!state.isFullAccess) {
+              showFullAccessRequiredDialog(
+                context,
+                featureName: s.laborPayment,
+              );
+              return;
+            }
+            _openLaborPaymentDialog();
+          },
+          icon: state.isFullAccess
+              ? Icons.engineering_outlined
+              : Icons.lock_outline,
+          label: s.laborPayment,
+        ),
+        const SizedBox(width: 8),
+        actionTile(
+          onPressed: () {
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => const NonStockBillScreen(),
+              ),
+            );
+          },
+          icon: Icons.receipt_outlined,
+          label: s.t('තොග-රහිත බිල්', 'Non-Stock Bills'),
+        ),
+        const SizedBox(width: 8),
+        actionTile(
+          onPressed: _openExtraCreditPaidFlow,
+          icon: Icons.payments_outlined,
+          label: s.settleCredit,
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
@@ -1962,7 +2052,7 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
         title: Text(s.posTitle),
         actions: [
           Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
+            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 10),
             child: ActionChip(
               avatar: Icon(
                 isSimpleMode ? Icons.bolt : Icons.view_agenda_outlined,
@@ -1982,52 +2072,13 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
               },
             ),
           ),
-          TextButton.icon(
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => const NonStockBillScreen(),
-                ),
-              );
-            },
-            icon: const Icon(Icons.note_add_outlined, size: 18),
-            label: Text(s.t('තොග රහිත', 'Non-Stock')),
-          ),
         ],
       ),
       body: isSimpleMode
           ? ListView(
               padding: const EdgeInsets.all(14),
               children: [
-                Row(
-                  children: [
-                    if (state.isFullAccess) ...[
-                      Expanded(
-                        child: FilledButton.tonalIcon(
-                          onPressed: _openLaborPaymentDialog,
-                          icon: const Icon(Icons.engineering_outlined),
-                          label: Text(s.laborPayment),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                    ],
-                    Expanded(
-                      child: FilledButton.tonalIcon(
-                        onPressed: () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => const NonStockBillScreen(),
-                            ),
-                          );
-                        },
-                        icon: const Icon(Icons.receipt_outlined),
-                        label: Text(s.t('තොග-රහිත බිල්', 'Non-Stock Bills')),
-                      ),
-                    ),
-                  ],
-                ),
+                _buildPosTopActionButtons(state, s),
                 const SizedBox(height: 12),
                 // Simple Mode: Batch Picker Popup Button + Price By (Default KG) + Qty/Price
                 Card(
@@ -2369,35 +2420,8 @@ class _PosBillingScreenState extends State<PosBillingScreen> {
           : ListView(
         padding: const EdgeInsets.all(14),
         children: [
-          // Quick Inline Actions (Other Payments & Non-Stock Bills)
-          Row(
-            children: [
-              if (state.isFullAccess) ...[
-                Expanded(
-                  child: FilledButton.tonalIcon(
-                    onPressed: _openLaborPaymentDialog,
-                    icon: const Icon(Icons.engineering_outlined),
-                    label: Text(s.laborPayment),
-                  ),
-                ),
-                const SizedBox(width: 10),
-              ],
-              Expanded(
-                child: FilledButton.tonalIcon(
-                  onPressed: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => const NonStockBillScreen(),
-                      ),
-                    );
-                  },
-                  icon: const Icon(Icons.receipt_outlined),
-                  label: Text(s.t('තොග-රහිත බිල්', 'Non-Stock Bills')),
-                ),
-              ),
-            ],
-          ),
+          // Quick Inline Actions (Other Payments / Non-Stock Bills / Settle Credit)
+          _buildPosTopActionButtons(state, s),
           const SizedBox(height: 12),
 
           // 1. Batch & Item Entry Card

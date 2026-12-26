@@ -20,6 +20,7 @@ import 'services/app_log_service.dart';
 import 'services/app_update_service.dart';
 import 'services/backup_service.dart';
 import 'services/database_service.dart';
+import 'widgets/license_gate.dart';
 import 'widgets/shop_logo_avatar.dart';
 import 'widgets/update_dialog.dart';
 
@@ -282,80 +283,267 @@ class _HomeShellState extends State<_HomeShell> {
 
   Future<void> _confirmExitApp(BuildContext context) async {
     final s = context.read<AppState>().strings;
-    bool backingUp = false;
     final choice = await showDialog<String>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlg) => AlertDialog(
-          icon: const Icon(Icons.exit_to_app, size: 32),
-          title: Text(s.t('ඇප් එකෙන් පිටවන්නද?', 'Exit Fruit Wholesale POS?')),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                s.t(
-                  'පිටවීමට පෙර ඔබේ වෙළඳසැල් දත්ත Backup කිරීමට කැමතිද?',
-                  'Would you like to back up your shop data before exiting?',
-                ),
-              ),
-              if (backingUp) ...[
-                const SizedBox(height: 14),
-                const LinearProgressIndicator(),
-                const SizedBox(height: 6),
-                Text(
-                  s.t('Backup සකසමින් පවතී...', 'Creating backup file...'),
-                  style: Theme.of(ctx).textTheme.bodySmall,
-                ),
-              ],
-            ],
+      builder: (ctx) => AlertDialog(
+        icon: const Icon(Icons.exit_to_app, size: 32),
+        title: Text(s.t('ඇප් එකෙන් පිටවන්නද?', 'Exit Fruit Wholesale POS?')),
+        content: Text(
+          s.t(
+            'පිටවීමට පෙර ඔබේ වෙළඳසැල් දත්ත Backup කිරීමට කැමතිද?',
+            'Would you like to back up your shop data before exiting?',
           ),
-          actions: [
-            TextButton(
-              onPressed: backingUp ? null : () => Navigator.pop(ctx, 'cancel'),
-              child: Text(s.cancel),
-            ),
-            FilledButton.tonalIcon(
-              onPressed: backingUp
-                  ? null
-                  : () async {
-                      setDlg(() => backingUp = true);
-                      try {
-                        await BackupService(DatabaseService.instance)
-                            .exportAndShareBackup();
-                        if (ctx.mounted) Navigator.pop(ctx, 'backup_exit');
-                      } catch (e) {
-                        setDlg(() => backingUp = false);
-                        if (ctx.mounted) {
-                          ScaffoldMessenger.of(ctx).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                '${s.t("Backup අසාර්ථකයි", "Backup failed")}: $e',
-                              ),
-                              backgroundColor: Colors.red.shade700,
-                            ),
-                          );
-                        }
-                      }
-                    },
-              icon: const Icon(Icons.backup_outlined, size: 18),
-              label: Text(
-                s.t('Backup කර පිටවන්න', 'Backup Before Exit'),
-              ),
-            ),
-            FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: Theme.of(ctx).colorScheme.error,
-                foregroundColor: Theme.of(ctx).colorScheme.onError,
-              ),
-              onPressed: backingUp ? null : () => Navigator.pop(ctx, 'exit'),
-              child: Text(s.t('පිටවන්න', 'Exit')),
-            ),
-          ],
         ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, 'cancel'),
+            child: Text(s.cancel),
+          ),
+          FilledButton.tonalIcon(
+            onPressed: () => Navigator.pop(ctx, 'backup'),
+            icon: const Icon(Icons.backup_outlined, size: 18),
+            label: Text(s.t('Backup කර පිටවන්න', 'Backup & Exit')),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(ctx).colorScheme.error,
+              foregroundColor: Theme.of(ctx).colorScheme.onError,
+            ),
+            onPressed: () => Navigator.pop(ctx, 'exit'),
+            child: Text(s.t('පිටවන්න', 'Exit')),
+          ),
+        ],
       ),
     );
-    if (choice == 'exit' || choice == 'backup_exit') {
+    if (!context.mounted) return;
+    if (choice == 'backup') {
+      await _showBackupBeforeExitDialog(context);
+    } else if (choice == 'exit') {
+      await SystemNavigator.pop();
+    }
+  }
+
+  Future<void> _showBackupBeforeExitDialog(BuildContext context) async {
+    final state = context.read<AppState>();
+    final s = state.strings;
+    String? busyAction; // 'drive' | 'local' | 'firebase'
+    String? statusMsg;
+    bool statusIsError = false;
+
+    final shouldExit = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) {
+          final isBusy = busyAction != null;
+          return AlertDialog(
+            icon: const Icon(Icons.cloud_upload_outlined, size: 32),
+            title: Text(
+              s.t('පිටවීමට පෙර Backup කරන්න', 'Backup Before Exit'),
+            ),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    s.t(
+                      'Google Drive, දුරකථනය (Local) හෝ Firebase වෙත Backup කර පසුව පිටවන්න.',
+                      'Choose how to back up your shop data before exiting.',
+                    ),
+                    style: Theme.of(ctx).textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 14),
+                  FilledButton.icon(
+                    onPressed: isBusy
+                        ? null
+                        : () async {
+                            if (!state.isFullAccess) {
+                              showFullAccessRequiredDialog(
+                                ctx,
+                                featureName: s.t(
+                                  'Google Drive Backup',
+                                  'Backup to Google Drive',
+                                ),
+                              );
+                              return;
+                            }
+                            setDlg(() {
+                              busyAction = 'drive';
+                              statusMsg = s.t(
+                                'Google Drive වෙත Backup වෙමින් පවතී...',
+                                'Uploading backup to Google Drive...',
+                              );
+                              statusIsError = false;
+                            });
+                            try {
+                              final f = await state.backupToGoogleDriveNow();
+                              if (ctx.mounted) {
+                                setDlg(() {
+                                  busyAction = null;
+                                  statusMsg =
+                                      '${s.t("Google Drive Backup සාර්ථකයි!", "Backed up to Google Drive!")} (${f.name})';
+                                  statusIsError = false;
+                                });
+                              }
+                            } catch (e) {
+                              if (ctx.mounted) {
+                                setDlg(() {
+                                  busyAction = null;
+                                  statusMsg =
+                                      '${s.t("Drive Backup අසාර්ථකයි", "Drive backup failed")}: $e';
+                                  statusIsError = true;
+                                });
+                              }
+                            }
+                          },
+                    icon: Icon(
+                      state.isFullAccess
+                          ? Icons.add_to_drive
+                          : Icons.lock_outline,
+                    ),
+                    label: Text(
+                      s.t('Google Drive වෙත Backup', 'Backup to Drive'),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  FilledButton.tonalIcon(
+                    onPressed: isBusy
+                        ? null
+                        : () async {
+                            setDlg(() {
+                              busyAction = 'local';
+                              statusMsg = s.t(
+                                'Local Backup සකසමින් පවතී...',
+                                'Creating local backup file...',
+                              );
+                              statusIsError = false;
+                            });
+                            try {
+                              await BackupService(DatabaseService.instance)
+                                  .exportAndShareBackup();
+                              if (ctx.mounted) {
+                                setDlg(() {
+                                  busyAction = null;
+                                  statusMsg = s.t(
+                                    'Local Backup සාර්ථකයි!',
+                                    'Local backup created successfully!',
+                                  );
+                                  statusIsError = false;
+                                });
+                              }
+                            } catch (e) {
+                              if (ctx.mounted) {
+                                setDlg(() {
+                                  busyAction = null;
+                                  statusMsg =
+                                      '${s.t("Local Backup අසාර්ථකයි", "Local backup failed")}: $e';
+                                  statusIsError = true;
+                                });
+                              }
+                            }
+                          },
+                    icon: const Icon(Icons.save_alt_outlined),
+                    label: Text(
+                      s.t('දුරකථනයට Backup (Local)', 'Backup to Local'),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  FilledButton.tonalIcon(
+                    onPressed: isBusy
+                        ? null
+                        : () async {
+                            if (!state.isFullAccess) {
+                              showFullAccessRequiredDialog(
+                                ctx,
+                                featureName: 'Sync Firebase',
+                              );
+                              return;
+                            }
+                            setDlg(() {
+                              busyAction = 'firebase';
+                              statusMsg = s.t(
+                                'Firebase වෙත Sync වෙමින් පවතී...',
+                                'Syncing to Firebase Cloud...',
+                              );
+                              statusIsError = false;
+                            });
+                            try {
+                              await state.syncToFirebaseNow();
+                              if (state.settings.crossDeviceSyncEnabled) {
+                                try {
+                                  await state.syncCrossDeviceNow();
+                                } catch (_) {}
+                              }
+                              if (ctx.mounted) {
+                                setDlg(() {
+                                  busyAction = null;
+                                  statusMsg = s.t(
+                                    'Firebase Sync සම්පූර්ණයි!',
+                                    'Synced to Firebase successfully!',
+                                  );
+                                  statusIsError = false;
+                                });
+                              }
+                            } catch (e) {
+                              if (ctx.mounted) {
+                                setDlg(() {
+                                  busyAction = null;
+                                  statusMsg =
+                                      '${s.t("Firebase Sync අසාර්ථකයි", "Firebase sync failed")}: $e';
+                                  statusIsError = true;
+                                });
+                              }
+                            }
+                          },
+                    icon: Icon(
+                      state.isFullAccess
+                          ? Icons.cloud_sync_outlined
+                          : Icons.lock_outline,
+                    ),
+                    label: Text(
+                      s.t('Firebase වෙත Sync', 'Sync Firebase'),
+                    ),
+                  ),
+                  if (isBusy) ...[
+                    const SizedBox(height: 12),
+                    const LinearProgressIndicator(),
+                  ],
+                  if (statusMsg != null) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      statusMsg!,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: statusIsError
+                            ? Theme.of(ctx).colorScheme.error
+                            : Colors.green.shade700,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: isBusy ? null : () => Navigator.pop(ctx, false),
+                child: Text(s.cancel),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: Theme.of(ctx).colorScheme.error,
+                  foregroundColor: Theme.of(ctx).colorScheme.onError,
+                ),
+                onPressed: isBusy ? null : () => Navigator.pop(ctx, true),
+                child: Text(s.t('දැන් පිටවන්න', 'Exit App')),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (shouldExit == true) {
       await SystemNavigator.pop();
     }
   }

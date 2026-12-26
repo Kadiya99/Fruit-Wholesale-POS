@@ -530,7 +530,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   ),
                 if (settings.quickActions.contains('settle_credit'))
                   FilledButton.tonalIcon(
-                    onPressed: () => widget.onNavigateTab(3),
+                    onPressed: () {
+                      state.requestPosAction('settle_credit');
+                      widget.onNavigateTab(1);
+                    },
                     icon: const Icon(Icons.credit_card_outlined),
                     label: Text(s.settleCredit),
                   ),

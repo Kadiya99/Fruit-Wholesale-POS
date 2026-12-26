@@ -1,6 +1,6 @@
-# 🥭 Fruit Wholesale POS — Android (`v1.2.4`)
+# 🥭 Fruit Wholesale POS — Android (`v1.2.5`)
 
-![Version](https://img.shields.io/badge/version-1.2.4-1B7F4B)
+![Version](https://img.shields.io/badge/version-1.2.5-1B7F4B)
 ![Platform](https://img.shields.io/badge/platform-Android-3DDC84)
 ![Flutter](https://img.shields.io/badge/built%20with-Flutter-02569B)
 ![Languages](https://img.shields.io/badge/UI-%E0%B7%83%E0%B7%92%E0%B6%82%E0%B7%84%E0%B6%BD%20%7C%20English-orange)
@@ -27,9 +27,11 @@ An offline-first Android Point-of-Sale (POS) application built for Sri Lankan wh
   - **Optional Previous Credit Balance on Bill**: Show customer's prior outstanding balance and new total due on printed bills without double-counting.
   - **Same-Day Credit Settlement Rule**: Credits settled the same day automatically shift from Credit Given to Cash Sales without double-counting Cash in Hand.
 - **Smart Customer Picker**: Instant searchable customer list, **+ Add New Customer** (**Temporary** for this bill only or **Permanent** saved to DB), Walk-in Customer support, and credit limit warnings.
-- **Non-Stock Bills with History (`v1.2.4`)**: Accessible directly inside POS Billing (replacing Settle Credit) — print ad-hoc item bills (editable Item Name, Qty, Price, Box Count) with **no invoice number** and zero impact on stock or sales, plus full **Non-Stock Bills History** with **Select Date** filtering, Reprint, and **Remove from History**.
+- **3-Button POS Quick Bar (`Other Payments` / `Non-Stock Bills` / `Settle Credit`) (`v1.2.5`)**:
+  - **Other Payments**: Record **Vendors Labor Charge** (lists only vendors with stocks and automatically adds to their next **Vendor Settlement**) or general **Others** payments (Cash or Bank).
+  - **Non-Stock Bills with History**: Print ad-hoc item bills (editable Item Name, Qty, Price, Box Count) with **no invoice number** and zero impact on stock or sales, plus **Non-Stock Bills History** (**Select Date**, Reprint, **Remove from History**, and Cloud Sync).
+  - **Settle Credit**: Opens a dedicated **Settle Credit — Outstanding Customers** window showing **only customers with an outstanding balance** for fast one-tap settlement.
 - **Bill Sharing (PNG & PDF) with Color Company Logo**: Share completed bills and receipts as **PNG** or **PDF** with your color **Company Logo** as the receipt header.
-- **Other Payments (`Vendors Labor Charge` & `Others`) & Item Returns (`v1.2.4`)**: Record **Vendors Labor Charge** (lists only vendors with stocks and automatically adds to their next **Vendor Settlement**) or general **Others** payments (Cash or Bank), saves quietly (print anytime from **Other Payments History** with Today/All filter), plus Discount (Rs.), Additional Charges *(Full Access)*, and KG/Box Returns.
 
 ### 2. Notifications (`v1.2.2`)
 - **Bill Release Notifications**: Native Android notification whenever a new POS bill is issued.
@@ -50,7 +52,7 @@ An offline-first Android Point-of-Sale (POS) application built for Sri Lankan wh
 ### 5. Reports & Analytics *(Full Access)*
 - **Daily Sales Report — Color-Coded Credit/Partial Status, Sold Items & Prices + Every Bill Printable (`v1.2.4`)**: In **Today's Sales Brief History**, Credit & Partial payee invoices highlight in **Red** if unpaid today and **Blue** if paid. Printing **Today's Sale** prints the itemized **Sold Items & Prices** breakdown alongside daily totals. Tap any bill, credit payment, return, or other payment row to open its full receipt Print/Share Preview (including Customer + Shop copies for Cheque bills). Separately tracks **Bank Sales**, **Cash Credit**, and **Cheque Credit** (with Cheque No).
 - **Daily Commission**, **Vendor Statement** (brief history on tap), **Customer Outstanding**, and **Purchased Stock History** (`All Dates / Selected Date`).
-- **Interactive Dashboard & Safe Exit (`v1.2.3`)**: Click any KPI tile for live history; customizable Quick Actions (with direct **Other Payments** popup launch); sortable Recent Bills (`5 / 10 / 20 / Today's Full Bills`); and **Exit Confirmation** with a one-tap **Backup Before Exit** button.
+- **Interactive Dashboard & Multi-Target Exit Backup (`v1.2.5`)**: Click any KPI tile for live history; customizable Quick Actions (direct **Other Payments** & **Settle Credit** popups); sortable Recent Bills (`5 / 10 / 20 / Today's Full Bills`); and **Exit Confirmation → Backup & Exit** opening a dedicated backup window with **Backup to Drive**, **Backup to Local**, and **Sync Firebase**.
 
 ### 6. Cloud Sync, Cross-Device Sync & Verified Backups
 - **Offline JSON Backup & Ownership-Verified Restore** *(All Tiers)*: Portable with **Fruit Wholesale POS Windows** (`.exe` / `.jar`). Checks both **Phone Number** and **Firebase UID** on restore — restores **only when at least one matches** the signed-in account.

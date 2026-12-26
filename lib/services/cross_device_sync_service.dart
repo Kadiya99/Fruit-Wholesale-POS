@@ -79,6 +79,7 @@ class CrossDeviceSyncService {
     'credit_payments',
     'old_credit_entries',
     'labor_payments',
+    'non_stock_bills',
   ];
 
   final DatabaseService _db;
@@ -277,7 +278,7 @@ class CrossDeviceSyncService {
       'updated_at': nowUtc,
       'updated_by_device_id': normId,
       'updated_by_platform': 'android',
-      'app_version': '1.2.4',
+      'app_version': '1.2.5',
       'schema_version': dbMap['schema_version'] ?? 6,
       'shop_settings': settings.toBackupMap(),
       'linked_devices': linkedMap,

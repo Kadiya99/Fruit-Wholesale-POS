@@ -4,6 +4,22 @@ All notable changes to **Fruit Wholesale POS (Android)** are documented in this 
 
 ---
 
+## [v1.2.5] — 2026-12-26 (Build `1.2.5+16`)
+
+### ✨ New Features & Improvements
+- **POS Billing — 3-Button Action Bar (`Other Payments` / `Non-Stock Bills` / `Settle Credit`)**:
+  - Displayed **Other Payments**, **Non-Stock Bills**, and **Settle Credit** cleanly side-by-side in both Simple Mode and Classic Mode POS Billing with responsive scaled labels.
+- **Settle Credit — Outstanding Customers Only Window**:
+  - Opening **Settle Credit** (from POS Billing or Dashboard Quick Actions) opens a dedicated window displaying **only customers with an outstanding balance**, with instant search and a clear empty-state message when no customers owe a balance.
+- **Exit Confirmation → Multi-Target Backup Window (`Backup to Drive` / `Backup to Local` / `Sync Firebase`)**:
+  - Clicking **Backup & Exit** on the Exit Confirmation dialog now opens a dedicated **Backup Before Exit** window with 3 clear action buttons (**Backup to Drive**, **Backup to Local**, and **Sync Firebase**), live progress status, and an **Exit App** button.
+
+### 🐛 Fixes & Cloud Sync Parity
+- **Non-Stock Bills Cloud Sync**: Added `non_stock_bills` to both Firebase Cloud Sync (`firebase_sync_service.dart`) and Cross-Device Sync (`cross_device_sync_service.dart`) tables so Non-Stock Bills History syncs reliably between Android and Windows.
+- **Updated `SECURITY.md` & `README.md`** to `v1.2.5`.
+
+---
+
 ## [v1.2.4] — 2026-12-22 (Build `1.2.4+15`)
 
 ### ✨ New Features & Improvements

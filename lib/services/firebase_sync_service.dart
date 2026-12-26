@@ -86,6 +86,7 @@ class FirebaseSyncService {
     'credit_payments',
     'old_credit_entries',
     'labor_payments',
+    'non_stock_bills',
   ];
 
   FirebaseSyncService(this._db, [SettingsService? settingsService])
@@ -355,7 +356,7 @@ class FirebaseSyncService {
         'email': user.email ?? '',
         'phone': phone.trim(),
         'device_id': deviceId.trim().toUpperCase(),
-        'app_version': '1.2.4',
+        'app_version': '1.2.5',
         'schema_version': dbMap['schema_version'],
         'updated_at': syncedAt.toIso8601String(),
         'shop_settings': settings.toBackupMap(),

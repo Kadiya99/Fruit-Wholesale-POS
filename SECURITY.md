@@ -6,8 +6,8 @@ Security fixes and patches are actively provided for the latest release line acr
 
 | Version | Supported | Notes |
 | --- | :---: | --- |
-| `v1.2.4` | ✅ Yes | Current release — ECDSA P-256 licensing, offline backup Phone/UID verification, Cash/Bank accounting audit trail, Exit Backup protection |
-| `v1.2.0` – `v1.2.3` | ⚠️ Upgrade | Please upgrade to `v1.2.4` for Cash vs. Bank Cash-in-Hand isolation, Non-Stock Bills history & Vendor Settlement audit trail |
+| `v1.2.5` | ✅ Yes | Current release — ECDSA P-256 licensing, offline backup Phone/UID verification, multi-target Exit Backup (Drive/Local/Firebase), cloud sync parity |
+| `v1.2.0` – `v1.2.4` | ⚠️ Upgrade | Please upgrade to `v1.2.5` for multi-destination Exit Backup, Non-Stock Bills cloud sync & Windows in-place `.exe` upgrades |
 | `< v1.2.0` | ❌ No | End of support; legacy symmetric licensing & older cloud rules — upgrade immediately |
 
 ---
@@ -20,7 +20,7 @@ If you discover a security vulnerability in **Fruit Wholesale POS** (Android or 
 - **Direct Contact**: SMS / WhatsApp `+94750750651` with a brief summary and reproduction steps.
 
 ### What to Include in Your Report
-1. Affected platform (**Android APK**, **Windows `.exe` / `.jar`**, or **POS License**) and exact app version (e.g. `v1.2.4`).
+1. Affected platform (**Android APK**, **Windows `.exe` / `.jar`**, or **POS License**) and exact app version (e.g. `v1.2.5`).
 2. Clear steps to reproduce the issue or proof-of-concept details.
 3. Potential impact (e.g. local data exposure, cloud sync isolation, backup ownership bypass, receipt/printer command injection, licensing bypass).
 
@@ -31,7 +31,7 @@ If you discover a security vulnerability in **Fruit Wholesale POS** (Android or 
 
 ---
 
-## Security Architecture & Controls (`v1.2.4`)
+## Security Architecture & Controls (`v1.2.5`)
 
 ### 1. Asymmetric ECDSA P-256 Offline Licensing (`FW3`)
 - Full Access and trial license keys use **ECDSA P-256 (`NIST P-256` / `SHA-256`)** asymmetric signatures bound to each device's unique Device ID (`Settings.Secure.ANDROID_ID` on Android / hardware-derived ID on Windows) and expiration date.
@@ -41,9 +41,8 @@ If you discover a security vulnerability in **Fruit Wholesale POS** (Android or 
 ### 2. Offline Backup Ownership Verification & Safe Exit (`v1.2.2` – `v1.2.3`)
 - Every offline JSON backup stamps the exporting account's normalized **Phone Number** (`backup_owner_phone_normalized`) and **Firebase Auth UID** (`backup_owner_uid`).
 - During offline backup restoration, the app checks **both Phone Number and Firebase UID** and restores **only if at least one matches** the signed-in account — preventing unauthorized cross-shop restoration of exported backups.
-- **Exit Confirmation with Backup Before Exit (`v1.2.3`)**: Pressing Back to exit prompts confirmation with a one-tap **Backup Before Exit** action to safeguard shop data against accidental data loss.
-- **Vendor Damage Stock & Cash/Bank Settlement Audit Trail (`v1.2.3` – `v1.2.4`)**: Clearing unsold stock as **Damage** records damaged KG/boxes and reason in SQLite (DB schema `v9`), Vendor Labor Charges link directly to settlements without double-deduction, and Cash vs. Bank payment methods on Vendor Settlements and Other Charges isolate physical **Cash in Hand** accurately while preserving full payment history.
-- **Non-Stock Bills History Isolation (`v1.2.4`)**: Standalone Non-Stock Bills are persisted in an isolated `non_stock_bills` table (with date filtering and explicit deletion) without ever modifying official invoice numbers, stock balances, or sales reports.
+- **Exit Confirmation with Multi-Target Backup Window (`v1.2.3` – `v1.2.5`)**: Pressing Back to exit opens a **Backup & Exit** window offering **Backup to Google Drive**, **Backup to Local**, and **Sync Firebase** so shop data is protected across multiple targets before closing.
+- **Non-Stock Bills History Isolation & Cloud Sync (`v1.2.4` – `v1.2.5`)**: Standalone Non-Stock Bills are persisted in an isolated `non_stock_bills` table (with date filtering, explicit deletion, and authenticated Firebase / Cross-Device Sync) without ever modifying official invoice numbers, stock balances, or sales reports.
 - Local security credentials (`app_lock_pin`, `app_lock_enabled`, `license_key`, and device sync metadata) are stripped from backups and never overwritten on restore.
 
 ### 3. Cloud Isolation & Admin Authorization (Firebase & Google Drive)
